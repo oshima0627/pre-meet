@@ -15,6 +15,22 @@ export async function getExecutionCtx(): Promise<
   }
 }
 
+// Cloudflare Web Analytics のビーコントークンを取り出す。
+// 実行時 env を先に見るのは、ダッシュボードに貼るだけで済ませたいため
+// （NEXT_PUBLIC_* はビルド時に焼き込まれるので値を変えるたび再ビルドが必要になる）。
+// ローカル開発では .env.local の NEXT_PUBLIC_CF_BEACON_TOKEN にフォールバックする。
+export async function getWebAnalyticsToken(): Promise<string | undefined> {
+  const fromBuild = process.env.NEXT_PUBLIC_CF_BEACON_TOKEN?.trim();
+  try {
+    const { getCloudflareContext } = await import('@opennextjs/cloudflare');
+    const fromRuntime = getCloudflareContext().env.CF_BEACON_TOKEN?.trim();
+    return fromRuntime || fromBuild || undefined;
+  } catch {
+    // CF 外（next dev / next build）では実行時 env が無い
+    return fromBuild || undefined;
+  }
+}
+
 // Cloudflare Workers の KV バインディング（RATE_LIMIT）を取り出す。
 // CF 実行時のみ存在し、ローカル next dev / 通常ビルドでは undefined を返す。
 export async function getRateLimitKv(): Promise<KvStore | undefined> {

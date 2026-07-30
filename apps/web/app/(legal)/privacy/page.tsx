@@ -9,6 +9,9 @@ export default function Privacy() {
       <ul className="list-disc pl-5 text-sm text-slate-700">
         <li>入力されたURL・企業名、生成結果</li>
         <li>利用状況の計測データ（匿名ID・イベント）</li>
+        <li>
+          アクセス解析データ（Cloudflare Web Analytics。Cookie を使わず、個人を識別しません）
+        </li>
         <li>決済に関する情報（Stripe 経由。カード情報は当社では保持しません）</li>
       </ul>
       <h2 className="mt-6 font-semibold">利用目的</h2>

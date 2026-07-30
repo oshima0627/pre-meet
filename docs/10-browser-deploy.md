@@ -165,6 +165,37 @@
 
 ---
 
+## 8. Cloudflare Web Analytics に登録（アクセス解析）
+
+無料・Cookie不要・個人を識別しないため、本サービスの方針（個人情報を扱わない）と両立する。
+**Analytics → Web analytics → Add a site** から登録する。方式は2つあり、どちらか一方だけを使う。
+
+### A. 自動計測（推奨・コード変更なし）
+
+`nexeed-lab.com` を Cloudflare のゾーンとして運用していて、`pre-meet.nexeed-lab.com` が
+プロキシ経由（オレンジクラウド）なら、Cloudflare がビーコンを自動挿入する。
+
+1. **Add a site** → **Hostname** に `pre-meet.nexeed-lab.com` を入力
+2. 自動設定（Enable automatic setup / ゾーン選択）を選んで **Done**
+3. 本番URLを1回開き、数分後に **Page views** が増えることを確認
+
+この方式のときは `CF_BEACON_TOKEN` を**設定しない**（設定すると二重計測になる）。
+
+### B. JSスニペット（自動が使えない／workers.dev で見たい場合）
+
+1. **Add a site** → **Manual installation / JS Snippet** を選ぶ
+2. 発行されたスニペットの `token` の値（英数字）を控える
+3. `apps/web/wrangler.jsonc` の `vars` にある `CF_BEACON_TOKEN` のコメントを外して貼る
+   → commit → Workers Builds が再デプロイ
+   （公開値なのでリポジトリに置いて問題ない。ダッシュボードの Plaintext 変数は
+   `wrangler deploy` で消えるため、設定ファイル側に置くのが確実）
+4. 本番URLを開き、HTML に `beacon.min.js` が入っていること／数分後に数値が増えることを確認
+
+ローカルで試すだけなら `apps/web/.env.local` に `NEXT_PUBLIC_CF_BEACON_TOKEN=` を入れる。
+未設定ならビーコンは一切出力されない（`apps/web/components/web-analytics.tsx`）。
+
+---
+
 ## 詰まったら（モノレポ × OpenNext のよくある点）
 
 - **ビルドで `@premeet/shared` / `@premeet/worker` が見つからない**

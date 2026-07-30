@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import { SiteHeader } from '@/components/site-header';
+import { WebAnalytics } from '@/components/web-analytics';
 
 export const metadata: Metadata = {
   title: 'PreMeet — 会社URLで商談前リサーチを1枚に',
@@ -38,6 +39,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <p className="mt-2 text-slate-400">© PreMeet</p>
           </footer>
         </div>
+
+        <WebAnalytics />
       </body>
     </html>
   );

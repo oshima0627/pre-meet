@@ -181,15 +181,17 @@
 
 この方式のときは `CF_BEACON_TOKEN` を**設定しない**（設定すると二重計測になる）。
 
-### B. JSスニペット（自動が使えない／workers.dev で見たい場合）
+### B. JSスニペット（現在こちらを採用済み）
 
-1. **Add a site** → **Manual installation / JS Snippet** を選ぶ
+1. **Add a site** → Hostname に `pre-meet.nexeed-lab.com` → **JS Snippet** を選ぶ
 2. 発行されたスニペットの `token` の値（英数字）を控える
-3. `apps/web/wrangler.jsonc` の `vars` にある `CF_BEACON_TOKEN` のコメントを外して貼る
+3. `apps/web/wrangler.jsonc` の `vars` の `CF_BEACON_TOKEN` に貼る
    → commit → Workers Builds が再デプロイ
    （公開値なのでリポジトリに置いて問題ない。ダッシュボードの Plaintext 変数は
    `wrangler deploy` で消えるため、設定ファイル側に置くのが確実）
 4. 本番URLを開き、HTML に `beacon.min.js` が入っていること／数分後に数値が増えることを確認
+
+サイトを作り直してトークンが変わったら、`wrangler.jsonc` の値を差し替えて再デプロイする。
 
 ローカルで試すだけなら `apps/web/.env.local` に `NEXT_PUBLIC_CF_BEACON_TOKEN=` を入れる。
 未設定ならビーコンは一切出力されない（`apps/web/components/web-analytics.tsx`）。

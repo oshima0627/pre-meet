@@ -9,7 +9,8 @@ export async function WebAnalytics() {
 
   return (
     <script
-      defer
+      // Cloudflare が配布するスニペットと同じ module 形式（module は既定で defer 相当）
+      type="module"
       src="https://static.cloudflareinsights.com/beacon.min.js"
       // App Router のクライアント遷移も1PVとして数えたいので spa を有効にする
       data-cf-beacon={JSON.stringify({ token, spa: true })}

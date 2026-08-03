@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { getServerRepo } from '@/lib/repo';
+import { getServerRepo } from '@/lib/db';
 import { getViewerIdentity } from '@/lib/request';
 import { ReportView } from '@/components/report-view';
 
@@ -15,7 +15,8 @@ export default async function ReportPage({
   const { slug } = await params;
   // 公開レポート or 所有者本人にのみ表示する（非公開の他人レポートは 404 扱い）
   const viewer = await getViewerIdentity();
-  const report = await getServerRepo().getReportBySlug(slug, viewer);
+  const repo = await getServerRepo();
+  const report = await repo.getReportBySlug(slug, viewer);
   if (!report) notFound();
 
   if (report.status === 'failed') {

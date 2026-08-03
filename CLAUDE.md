@@ -20,7 +20,8 @@ PreMeet（リポジトリ名: `pre-meet`） — 会社URLを入力すると商�
 
 - Next.js 15 (App Router) / TypeScript / Tailwind CSS / shadcn/ui
 - Cloudflare Workers + Queues + KV + R2
-- Supabase (PostgreSQL, Auth) ※ RLS必須
+- Cloudflare D1 (SQLite) ※ スキーマは `d1/migrations` が単一の情報源
+- 認証は Google OAuth の自前実装 + D1 セッション（Supabase は廃止）
 - Claude API（Stage1=安価モデル / Stage2=上位モデル）
 - Stripe Checkout（`mode: "payment"` のみ。サブスクは実装しない）
 
@@ -30,6 +31,8 @@ PreMeet（リポジトリ名: `pre-meet`） — 会社URLを入力すると商�
 - 型は `packages/shared/types.ts` を単一の情報源とする。Worker と Web で重複定義しない
 - AI出力は必ず zod で検証する。`as any` でのバイパス禁止
 - 環境変数は必ず型付きで読む。直接 `process.env.X!` を書かない
+- DB アクセスは `apps/worker/src/db/` のリポジトリに閉じる。ルートや画面に SQL を書かない
+- D1 に RLS は無い。「公開 or 所有者本人」の判定はリポジトリ側で必ず行う
 - エラーは `AppError(code)` に統一。docs/04 のエラーコード表に従う
 
 ## ディレクトリ
@@ -38,7 +41,7 @@ PreMeet（リポジトリ名: `pre-meet`） — 会社URLを入力すると商�
 apps/web/      Next.js（画面・BFF・Stripe Webhook）
 apps/worker/   Cloudflare Workers（収集・AI生成・Queue）
 packages/shared/  型定義
-supabase/migrations/  DBマイグレーション
+d1/migrations/    DBマイグレーション（Cloudflare D1 / SQLite）
 scripts/       検証用CLI
 ```
 
@@ -52,13 +55,23 @@ scripts/       検証用CLI
 - [ ] 失敗時にクレジットが返るか
 - [ ] リトライは最大1回か
 
+クレジット台帳（`credit_ledger`）に触る変更では、加えて以下を必ず確認する。
+D1 には plpgsql の RPC も対話的トランザクションも無く、分けて await した瞬間に
+二重消費・二重付与が起きる。
+
+- [ ] 「読んでから書く」を単一SQL文に畳んでいるか（分けて await していないか）
+- [ ] 複数文が必要なら `batch()`（1トランザクション）に入れているか
+- [ ] 冪等性が DB 側の部分ユニーク索引でも二重に守られているか
+- [ ] `python3 d1/check-schema.py` が通るか
+
 ## 禁止事項
 
 - サブスクリプション課金の実装
 - 個人情報を保存するスキーマの追加
 - robots.txt を無視するクロール
 - AI呼び出しの無制限リトライ
-- `SUPABASE_SERVICE_ROLE_KEY` をクライアント側で参照すること
+- クライアント側から DB を直接叩けるようにすること（D1 はサーバー専用）
+- `GOOGLE_CLIENT_SECRET` をクライアント側で参照すること
 - Stripe Webhook の署名検証を省くこと
 
 ## 現在のフェーズ
@@ -69,7 +82,8 @@ scripts/       検証用CLI
 - Phase 0: `scripts/verify.ts` / `verify-batch.ts`（収集→Stage1→Stage2→採点シート）
 - Worker: 収集・2段階生成・7日キャッシュ・レート制限/サーキットブレーカー・
   BFF ハンドラ（`handleResearchRequest`）
-- DB: `supabase/migrations`（スキーマ・RLS・クレジット台帳RPC）
+- DB: `d1/migrations`（D1 スキーマ・クレジット台帳）＋ `d1/check-schema.py`（台帳SQLの検証）
+- 認証: Google OAuth 自前実装（PKCE + state）＋ D1 セッション
 - Web: Next.js 15（LP/結果/料金/法務、`/api/research` `/api/checkout`
   `/api/stripe/webhook`、認証・匿名マージ・計測）
 

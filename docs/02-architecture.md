@@ -11,7 +11,7 @@
    ▼
 [Cloudflare Workers: API]
    ├─ レート制限判定（KV）
-   ├─ クレジット残高確認（Supabase）
+   ├─ クレジット残高確認（D1）
    └─ Queue へ投入
         │
         ▼
@@ -20,7 +20,7 @@
                             ├─ ④ 採用ページ探索
                             ├─ ⑤ Web検索API（ニュース）
                             ├─ ⑥ Claude API 呼び出し（2段階）
-                            └─ ⑦ Supabase へ結果保存
+                            └─ ⑦ D1 へ結果保存
                                      │
                                      ▼
                             [ブラウザがポーリング / SSE で受信]
@@ -102,7 +102,8 @@ pre-meet/
 │   │   │   ├── locked-section.tsx       # 有料セクションのぼかし表示
 │   │   │   └── credit-badge.tsx
 │   │   └── lib/
-│   │       ├── supabase.ts
+│   │       ├── db.ts                    # D1 バインディング → リポジトリ
+│   │       ├── auth.ts                  # セッション（Google OAuth 自前実装）
 │   │       └── stripe.ts
 │   └── worker/                   # Cloudflare Workers
 │       ├── src/
@@ -123,8 +124,9 @@ pre-meet/
 ├── packages/
 │   └── shared/                   # 型定義の共有
 │       └── types.ts
-├── supabase/
-│   └── migrations/
+├── d1/
+│   ├── migrations/               # D1(SQLite) スキーマ。単一の情報源
+│   └── check-schema.py           # 台帳SQLの原子性/冪等性を実SQLiteで検証
 └── docs/
 ```
 
@@ -135,9 +137,9 @@ pre-meet/
 
 ```bash
 # --- Next.js (apps/web/.env.local) ---
-NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
-SUPABASE_SERVICE_ROLE_KEY=        # サーバー側のみ。クライアントに絶対出さない
+# DB(D1) は環境変数ではなくバインディング（wrangler.jsonc の d1_databases）で繋がる
+GOOGLE_CLIENT_ID=                 # Google OAuth（Supabase Auth の代替）
+GOOGLE_CLIENT_SECRET=
 STRIPE_SECRET_KEY=
 STRIPE_WEBHOOK_SECRET=
 NEXT_PUBLIC_APP_URL=https://premeet.jp
@@ -146,8 +148,8 @@ WORKER_API_TOKEN=                 # Next.js → Worker の内部認証
 
 # --- Workers (wrangler secret put) ---
 ANTHROPIC_API_KEY=
-SUPABASE_URL=
-SUPABASE_SERVICE_ROLE_KEY=
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
 SEARCH_API_KEY=                   # Web検索API
 INTERNAL_API_TOKEN=
 ```

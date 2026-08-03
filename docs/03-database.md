@@ -1,258 +1,146 @@
-# 03. データベース設計（Supabase / PostgreSQL）
+# 03. データベース設計（Cloudflare D1 / SQLite）
 
 ## 設計方針
 
-- **匿名利用を前提にする。** `user_id` は nullable。匿名は `anon_key`（Cookie由来のUUID）で紐づけ、後からログイン時にマージする
+- **匿名利用を前提にする。** `user_id` は nullable。匿名は `anon_id`（Cookie由来のUUID）で紐づけ、後からログイン時にマージする
 - **個人情報を持たない。** 氏名・所属・名刺情報は一切カラムを作らない
 - クレジットは残高カラムではなく **台帳（ledger）方式**。増減の履歴が追えないと返金対応が破綻する
 
+**スキーマの単一の情報源は `d1/migrations/*.sql`。** この文書は設計意図を説明するもので、
+DDL を二重管理しない。
+
 ---
 
-## テーブル定義
+## Supabase(PostgreSQL) からの移行で変わったこと
 
-```sql
--- =========================================
--- ユーザー（Supabase Auth の users を拡張）
--- =========================================
-create table profiles (
-  id uuid primary key references auth.users(id) on delete cascade,
-  email text,
-  -- 自社サービス情報（US-07：切り口生成の精度を上げる）
-  own_company_name text,
-  own_service_summary text,          -- 自社が何を売っているか
-  own_target_customer text,          -- 想定顧客像
-  created_at timestamptz not null default now()
-);
+| 項目 | 旧（Supabase） | 現（D1 / SQLite） |
+|---|---|---|
+| 認証 | Supabase Auth（Google + マジックリンク） | Google OAuth を自前実装＋`sessions` テーブル |
+| ユーザー | `auth.users` + `profiles` | `users`（`google_sub` が識別子） |
+| ID 発番 | `gen_random_uuid()` | アプリ側 `crypto.randomUUID()` |
+| JSON | `jsonb` / `text[]` | JSON 文字列の `TEXT`（読み出し時に zod 検証） |
+| 時刻 | `timestamptz` | ISO8601(UTC, ミリ秒) の `TEXT` |
+| 真偽値 | `boolean` | `INTEGER` の 0/1 |
+| アクセス制御 | RLS | アプリ層（リポジトリ）で判定 |
+| 原子性 | plpgsql の RPC | 単一SQL文 or `batch()` |
+| 初回ボーナス | `auth.users` トリガー | ログイン確立時にアプリで付与 |
 
--- =========================================
--- 匿名利用者（ログイン前）
--- Cookie に保存した UUID で識別する
--- =========================================
-create table anon_visitors (
-  id uuid primary key,                        -- クライアント発行UUID
-  merged_to_user_id uuid references profiles(id),  -- ログイン時に紐付け
-  first_seen_at timestamptz not null default now(),
-  last_seen_at timestamptz not null default now()
-);
+### RLS が無いことをどう埋めているか
 
--- =========================================
--- 企業（ドメイン単位でキャッシュする）
--- =========================================
-create table companies (
-  id uuid primary key default gen_random_uuid(),
-  domain text not null unique,               -- 例: example.co.jp（正規化済み）
-  name text,
-  -- 収集した生テキストの要約結果（Stage1の出力）
-  facts jsonb,
-  facts_generated_at timestamptz,
-  -- 収集元URLの一覧（透明性のため結果画面に出す）
-  source_urls text[],
-  crawl_blocked boolean not null default false,  -- robots.txt で禁止された
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
+D1 にはRLSが無い。ただし旧構成でも **書き込みと大半の読み取りは service_role
+（RLSバイパス）** で行い、実効的な防御はアプリ層の判定だった。移行後もこの層を
+そのまま維持している。
 
-create index on companies (domain);
-create index on companies (facts_generated_at);
+- レポート閲覧は `getReportBySlug` が「公開 or 所有者本人」以外に `null` を返す
+  （スラッグ総当たりで他人の有料仮説・`own_context` を読まれないため）
+- 残高・履歴はセッションから解決した `user_id` だけを引数にする。
+  クライアントから `user_id` を受け取る経路を作らない
+- D1 バインディングはサーバー（Worker）にしか存在しないため、
+  ブラウザから DB を直接叩く経路がそもそも無い
 
--- =========================================
--- リサーチレポート（生成物）
--- =========================================
-create table research_reports (
-  id uuid primary key default gen_random_uuid(),
-  slug text not null unique,                 -- 共有URL用の短い識別子
-  company_id uuid not null references companies(id) on delete cascade,
+### 時刻の扱い
 
-  user_id uuid references profiles(id) on delete set null,
-  anon_id uuid references anon_visitors(id) on delete set null,
+全経路で `YYYY-MM-DDTHH:MM:SS.sssZ`（UTC）に統一している。
+SQLite の既定値 `strftime('%Y-%m-%dT%H:%M:%fZ','now')` とアプリ側の
+`new Date().toISOString()` が同一書式なので、**辞書順比較がそのまま時刻比較**になる。
+書式を変えると `expires_at > ?` などの比較が静かに壊れるので変えないこと。
 
-  tier text not null default 'free',         -- free / paid
-  status text not null default 'queued',     -- queued/collecting/generating/done/failed
-  error_code text,                           -- ROBOTS_BLOCKED / FETCH_FAILED / THIN_CONTENT / AI_FAILED
+---
 
-  -- 生成結果
-  facts jsonb,                               -- セクション1〜4
-  hypothesis jsonb,                          -- セクション5〜8（paidのみ）
+## テーブル
 
-  -- 自社情報のスナップショット（生成時点の値を保持）
-  own_context jsonb,
+| テーブル | 役割 |
+|---|---|
+| `users` | ログインユーザー。`google_sub` が識別子。保持するのは sub とメールのみ |
+| `sessions` | ログインセッション。id はトークンの SHA-256（生トークンは保存しない） |
+| `anon_visitors` | 未ログイン利用者（Cookie の UUID） |
+| `companies` | ドメイン単位の会社キャッシュ（Stage1 の facts） |
+| `research_reports` | 生成物。`owner_required` で user か anon のどちらかを必須にする |
+| `credit_ledger` | クレジット台帳。残高 = `sum(amount)` |
+| `payments` | Stripe 決済履歴 |
+| `events` | KPI 計測 |
 
-  -- 計測用
-  model_stage1 text,
-  model_stage2 text,
-  input_tokens int,
-  output_tokens int,
-  cost_usd numeric(10,5),
-  duration_ms int,
-
-  is_public boolean not null default false,  -- 共有リンクを有効化したか
-  created_at timestamptz not null default now(),
-  completed_at timestamptz,
-
-  -- 匿名かログインユーザーのどちらかは必ず存在する
-  constraint owner_required check (user_id is not null or anon_id is not null)
-);
-
-create index on research_reports (user_id, created_at desc);
-create index on research_reports (anon_id, created_at desc);
-create index on research_reports (slug);
-create index on research_reports (status);
-
--- =========================================
--- クレジット台帳
--- 残高 = sum(amount)。カラムで持たない
--- =========================================
-create table credit_ledger (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references profiles(id) on delete cascade,
-  amount int not null,                       -- 購入は正、消費は負
-  reason text not null,                      -- purchase/consume/refund/bonus
-  report_id uuid references research_reports(id) on delete set null,
-  stripe_payment_intent_id text,
-  expires_at timestamptz,                    -- 購入分のみ設定（docs/07 参照）
-  created_at timestamptz not null default now()
-);
-
-create index on credit_ledger (user_id, created_at desc);
--- 同一決済の二重付与を防ぐ
-create unique index on credit_ledger (stripe_payment_intent_id)
-  where stripe_payment_intent_id is not null;
-
--- 残高取得用ビュー（有効期限切れを除外）
-create view credit_balances as
-select
-  user_id,
-  sum(amount) as balance
-from credit_ledger
-where expires_at is null or expires_at > now()
-group by user_id;
-
--- =========================================
--- Stripe 決済履歴
--- =========================================
-create table payments (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references profiles(id) on delete cascade,
-  stripe_session_id text not null unique,
-  stripe_payment_intent_id text,
-  amount_jpy int not null,
-  credits int not null,
-  status text not null default 'pending',    -- pending/paid/failed/refunded
-  created_at timestamptz not null default now()
-);
-
--- =========================================
--- 生成イベントログ（KPI計測用）
--- =========================================
-create table events (
-  id bigserial primary key,
-  name text not null,          -- view_lp / submit_url / view_report / click_unlock / purchase
-  anon_id uuid,
-  user_id uuid,
-  props jsonb,
-  created_at timestamptz not null default now()
-);
-
-create index on events (name, created_at desc);
-```
+`profiles` は `users` に統合した。Supabase Auth の `auth.users` が無くなったため、
+認証主体とアプリのユーザーを分ける理由がなくなったのが理由。
 
 ---
 
 ## クレジット消費（原子的に処理する）
 
-残高チェックと消費を分けると二重消費が起きる。**必ずRPCで1トランザクションにする。**
+残高チェックと消費を分けると二重消費が起きる。plpgsql の RPC は使えないので、
+**「読んでから書く」を1文の条件つき INSERT に畳んで**原子性を担保する。
+SQLite は1文を単一トランザクションで実行するため、同時リクエストでも二重消費しない。
 
 ```sql
-create or replace function consume_credit(
-  p_user_id uuid,
-  p_report_id uuid,
-  p_amount int default 1
-)
-returns boolean
-language plpgsql
-security definer
-as $$
-declare
-  v_balance int;
-begin
-  -- 行ロックを取って残高を再計算
-  perform 1 from profiles where id = p_user_id for update;
-
-  select coalesce(sum(amount), 0) into v_balance
-  from credit_ledger
-  where user_id = p_user_id
-    and (expires_at is null or expires_at > now());
-
-  if v_balance < p_amount then
-    return false;
-  end if;
-
-  insert into credit_ledger (user_id, amount, reason, report_id)
-  values (p_user_id, -p_amount, 'consume', p_report_id);
-
-  return true;
-end;
-$$;
+insert into credit_ledger (id, user_id, amount, reason, report_id, created_at)
+select ?, ?, ?, 'consume', ?, ?
+ where (select coalesce(sum(amount), 0) from credit_ledger
+         where user_id = ? and (expires_at is null or expires_at > ?)) >= ?
 ```
 
-返還も同様にRPC化する（`refund_credit`）。
-**生成失敗時は必ず返還を呼ぶこと。** docs/02 のエラーハンドリング方針を参照。
+`meta.changes > 0` が「消費できた」の答えになる。残高不足なら 0 行で、台帳は汚れない。
+
+返還（`refundCredit`）も同じ形。`not exists`（同一レポートの refund 済み）と
+`exists`（consume 済み）を条件に入れて、二重返還と「消費していないレポートへの返還」を
+1文で防ぐ。**生成失敗時は必ず返還を呼ぶこと。** docs/02 のエラーハンドリング方針を参照。
+
+### 複数文が必要な場合
+
+D1 に対話的トランザクションは無いが `batch()` は1トランザクションで実行される。
+決済付与・返金反映・匿名マージ・ユーザー作成＋初回ボーナスはすべて `batch()` に入れる。
+`batch()` の中では「前の文が何行変えたか」を条件にできないので、
+**各文を自己完結した条件つきSQLとして書き、順序に意味を持たせる**
+（例：返金は「台帳へマイナス計上 → payments を refunded に遷移」の順。逆順だと
+台帳側の条件が外れて計上されない）。
+
+### DB 側の保険
+
+アプリ側の条件式だけに頼らず、部分ユニーク索引でも二重計上を止めている。
+
+- `(report_id, reason) where reason='refund'` — 1レポート1返還
+- `(stripe_session_id) where not null` — 1決済1付与
+- `(user_id, reason) where reason='bonus'` — 初回ボーナスは1人1回
+
+旧 Postgres 版の冪等キーは `stripe_payment_intent_id` だったが、
+`payment_intent` が null の決済では冪等にならなかった。
+Checkout の `session_id`（必ず存在し決済ごとに一意）に変更している。
+
+### 検証
+
+これらの性質は `python3 d1/check-schema.py` で実 SQLite に対して検証できる
+（残高不足の拒否・二重返還・Webhook 再送・自己修復の二重返金など）。
+台帳まわりのSQLを触ったら必ず流すこと。
 
 ---
 
-## RLS ポリシー
+## 認証（Supabase Auth の代替）
 
-```sql
-alter table profiles          enable row level security;
-alter table research_reports  enable row level security;
-alter table credit_ledger     enable row level security;
-alter table payments          enable row level security;
-
--- 自分のプロフィールのみ
-create policy "own profile" on profiles
-  for all using (auth.uid() = id);
-
--- レポート：自分のもの、または公開されているもの
-create policy "read own or public report" on research_reports
-  for select using (
-    auth.uid() = user_id or is_public = true
-  );
-
--- クレジット台帳は閲覧のみ。書き込みは service_role / RPC 経由のみ
-create policy "read own ledger" on credit_ledger
-  for select using (auth.uid() = user_id);
-
-create policy "read own payments" on payments
-  for select using (auth.uid() = user_id);
+```
+ブラウザ ──/api/auth/google──▶ state+PKCE verifier を Cookie(pm_oauth) に置く
+                              └─▶ Google の同意画面へリダイレクト
+Google ────/auth/callback────▶ state 照合 → コード交換（client_secret + verifier）
+                              → id_token の iss/aud/exp を検証
+                              → users を upsert（初回のみボーナス3クレジット）
+                              → sessions に1行、Cookie(pm_session) に生トークン
+                              → 匿名レポートをマージ → 戻り先へ
 ```
 
-> `companies` は公開情報のキャッシュなので RLS 不要（読み取り公開・書き込みは service_role のみ）。
-> ただし anon key での書き込みは必ず塞ぐこと。
+- セッショントークンは32バイト乱数。**DB には SHA-256 だけ**を保存する
+  （DB が漏れてもセッションを復元できない）
+- `id_token` の署名検証を省いているのは、Google のトークンエンドポイントから
+  TLS + `client_secret` 認証で直接受け取っているため（OIDC Core 3.1.3.7 の例外）。
+  第三者経由で受け取った JWT に同じ扱いをしてはいけない
+- 戻り先（`next`）は自サイト内の絶対パスのみ許可する（オープンリダイレクト対策）
+- 有効期限は30日。読み取り時に期限切れなら行を消す
 
 ---
 
 ## 匿名 → ログイン時のマージ
 
 ```sql
-create or replace function merge_anon_to_user(
-  p_anon_id uuid,
-  p_user_id uuid
-)
-returns void
-language plpgsql
-security definer
-as $$
-begin
-  update research_reports
-     set user_id = p_user_id
-   where anon_id = p_anon_id
-     and user_id is null;
-
-  update anon_visitors
-     set merged_to_user_id = p_user_id
-   where id = p_anon_id;
-end;
-$$;
+-- batch()（=1トランザクション）で実行する
+update research_reports set user_id = ? where anon_id = ? and user_id is null;
+update anon_visitors set merged_to_user_id = ? where id = ?;
 ```
 
 「無料で作った結果を残したいからログインする」という導線になるため、

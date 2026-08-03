@@ -1,22 +1,18 @@
 import { NextResponse } from 'next/server';
-import { getSupabaseServer } from '@/lib/supabase-server';
+import { getUserId } from '@/lib/auth';
+import { getServerRepo } from '@/lib/db';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-// クレジット残高（docs/04）。RLS（security_invoker ビュー）で自分の残高のみ見える。
+// クレジット残高（docs/04）。集計対象はセッションから解決した自分の user_id のみ。
+// クライアントから user_id を受け取らないことで、他人の残高を引けなくしている。
 export async function GET() {
   try {
-    const supabase = await getSupabaseServer();
-    const { data: userData } = await supabase.auth.getUser();
-    if (!userData.user) {
-      return NextResponse.json({ balance: 0 });
-    }
-    const { data } = await supabase
-      .from('credit_balances')
-      .select('balance')
-      .maybeSingle();
-    return NextResponse.json({ balance: data?.balance ?? 0 });
+    const userId = await getUserId();
+    if (!userId) return NextResponse.json({ balance: 0 });
+    const repo = await getServerRepo();
+    return NextResponse.json({ balance: await repo.getCreditBalance(userId) });
   } catch {
     return NextResponse.json({ balance: 0 });
   }

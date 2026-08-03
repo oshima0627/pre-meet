@@ -13,10 +13,18 @@ export type { WorkerConfig } from './lib/env.js';
 export { AppError, toErrorResponse } from './lib/errors.js';
 export { FactsSchema, HypothesisSchema } from './ai/schema.js';
 export type { Facts, Hypothesis } from './ai/schema.js';
-// 永続化・キャッシュ（Phase 1）
+// 永続化・キャッシュ（Phase 1。実体は Cloudflare D1）
 export { isCacheFresh } from './db/repo.js';
-export type { ReportRepo, CachedCompany, ReportSummary } from './db/repo.js';
-export { createSupabaseRepo } from './db/supabase-repo.js';
+export type {
+  ReportRepo,
+  CachedCompany,
+  ReportSummary,
+  GrantPurchaseInput,
+} from './db/repo.js';
+export { createD1Repo } from './db/d1-repo.js';
+export { createD1AuthRepo } from './db/auth-repo.js';
+export type { AuthRepo, SessionUser } from './db/auth-repo.js';
+export type { D1Like } from './db/d1.js';
 // レート制限・サーキットブレーカー（Phase 1・原価防衛）
 export {
   guardGeneration,

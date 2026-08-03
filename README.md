@@ -43,7 +43,7 @@ BtoB営業パーソンが商談前に行う「相手企業の下調べ」を全�
 
 - **Frontend / BFF**: Next.js 15 (App Router) + TypeScript + Tailwind CSS + shadcn/ui
 - **Edge API / Cron**: Cloudflare Workers + Queues + Cron Triggers
-- **DB / 認証**: Cloudflare D1 (SQLite) + Google OAuth（自前実装）
+- **DB / 認証**: Cloudflare D1 (SQLite) + メール＋パスワード（自前実装）／Resend
 - **Storage**: Cloudflare R2（PDF・キャッシュHTML）
 - **AI**: Claude API（Haiku / Sonnet の二層構成）
 - **決済**: Stripe Checkout（一回払いのみ。サブスク実装なし）

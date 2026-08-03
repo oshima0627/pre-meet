@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
 import type { SessionUser } from '@premeet/worker';
-import { getAuthRepo } from './db';
+import { getAuthRepo, getServerRepo } from './db';
 import { useSecureCookie } from './env';
 
 // セッションCookie（Supabase Auth の JWT セッションの代替）。
@@ -38,6 +38,20 @@ export async function hashToken(token: string): Promise<string> {
     .join('');
 }
 
+// レート制限のキーに使う不可逆な短縮ハッシュ。KV のキーに生のメールアドレスを
+// 置かないためのもの（キーは運用画面から見えうる）。
+export async function hashForKey(value: string): Promise<string> {
+  return (await hashToken(value)).slice(0, 32);
+}
+
+// ログイン後の戻り先。オープンリダイレクトを防ぐため、自サイト内の
+// 絶対パスだけを許可する（"//evil.com" は別オリジンになるので弾く）。
+export function safeNextPath(raw: string | null | undefined): string {
+  if (!raw) return '/';
+  if (!raw.startsWith('/') || raw.startsWith('//')) return '/';
+  return raw;
+}
+
 function cookieSpec(value: string, maxAgeSeconds: number): CookieSpec {
   return {
     name: SESSION_COOKIE,
@@ -65,6 +79,24 @@ export async function startSession(userId: string): Promise<CookieSpec> {
     expiresAt: new Date(Date.now() + ttlSeconds * 1000).toISOString(),
   });
   return cookieSpec(token, ttlSeconds);
+}
+
+// ログイン成立時の共通処理。セッションを発行し、匿名で作った結果を引き継ぐ。
+// 「無料で作った結果を残したいからログインする」導線になり転換率に直結する（docs/03）。
+export async function establishSession(userId: string): Promise<CookieSpec> {
+  const session = await startSession(userId);
+  try {
+    const store = await cookies();
+    const anonId = store.get('pm_anon')?.value;
+    if (anonId) {
+      const repo = await getServerRepo();
+      await repo.mergeAnonToUser(anonId, userId);
+    }
+  } catch (err) {
+    // マージ失敗はログインを妨げない
+    console.error('[auth] 匿名マージに失敗:', err);
+  }
+  return session;
 }
 
 // セッション行を消し、Cookie を失効させる指定を返す。

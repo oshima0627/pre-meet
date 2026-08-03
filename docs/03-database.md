@@ -15,15 +15,15 @@ DDL を二重管理しない。
 
 | 項目 | 旧（Supabase） | 現（D1 / SQLite） |
 |---|---|---|
-| 認証 | Supabase Auth（Google + マジックリンク） | Google OAuth を自前実装＋`sessions` テーブル |
-| ユーザー | `auth.users` + `profiles` | `users`（`google_sub` が識別子） |
+| 認証 | Supabase Auth（Google + マジックリンク） | メール＋パスワードを自前実装＋`sessions` テーブル |
+| ユーザー | `auth.users` + `profiles` | `users`（`email` が識別子） |
 | ID 発番 | `gen_random_uuid()` | アプリ側 `crypto.randomUUID()` |
 | JSON | `jsonb` / `text[]` | JSON 文字列の `TEXT`（読み出し時に zod 検証） |
 | 時刻 | `timestamptz` | ISO8601(UTC, ミリ秒) の `TEXT` |
 | 真偽値 | `boolean` | `INTEGER` の 0/1 |
 | アクセス制御 | RLS | アプリ層（リポジトリ）で判定 |
 | 原子性 | plpgsql の RPC | 単一SQL文 or `batch()` |
-| 初回ボーナス | `auth.users` トリガー | ログイン確立時にアプリで付与 |
+| 初回ボーナス | `auth.users` トリガー | 登録時にアプリで付与（同一トランザクション） |
 
 ### RLS が無いことをどう埋めているか
 
@@ -51,8 +51,9 @@ SQLite の既定値 `strftime('%Y-%m-%dT%H:%M:%fZ','now')` とアプリ側の
 
 | テーブル | 役割 |
 |---|---|
-| `users` | ログインユーザー。`google_sub` が識別子。保持するのは sub とメールのみ |
+| `users` | ログインユーザー。`email` が識別子。保持するのはメールとパスワードハッシュのみ |
 | `sessions` | ログインセッション。id はトークンの SHA-256（生トークンは保存しない） |
+| `password_resets` | 再設定トークン。同じく SHA-256 のみ。1回使い切り |
 | `anon_visitors` | 未ログイン利用者（Cookie の UUID） |
 | `companies` | ドメイン単位の会社キャッシュ（Stage1 の facts） |
 | `research_reports` | 生成物。`owner_required` で user か anon のどちらかを必須にする |
@@ -115,23 +116,48 @@ Checkout の `session_id`（必ず存在し決済ごとに一意）に変更し�
 
 ## 認証（Supabase Auth の代替）
 
+メール＋パスワードの自前実装。Google OAuth は採用していない。
+
 ```
-ブラウザ ──/api/auth/google──▶ state+PKCE verifier を Cookie(pm_oauth) に置く
-                              └─▶ Google の同意画面へリダイレクト
-Google ────/auth/callback────▶ state 照合 → コード交換（client_secret + verifier）
-                              → id_token の iss/aud/exp を検証
-                              → users を upsert（初回のみボーナス3クレジット）
-                              → sessions に1行、Cookie(pm_session) に生トークン
-                              → 匿名レポートをマージ → 戻り先へ
+新規登録  /api/auth/signup   → users を作成（email は小文字正規化）
+                             → 初回ボーナス3クレジットを同一トランザクションで付与
+                             → sessions に1行、Cookie(pm_session) に生トークン
+                             → 匿名レポートをマージ
+ログイン  /api/auth/login    → email で users を引き、PBKDF2 で照合
+再設定    /api/auth/forgot-password → password_resets に1行、Resend でリンク送信
+          /api/auth/reset-password  → トークンを使い切り、password_hash 更新＋全セッション切断
 ```
 
-- セッショントークンは32バイト乱数。**DB には SHA-256 だけ**を保存する
-  （DB が漏れてもセッションを復元できない）
-- `id_token` の署名検証を省いているのは、Google のトークンエンドポイントから
-  TLS + `client_secret` 認証で直接受け取っているため（OIDC Core 3.1.3.7 の例外）。
-  第三者経由で受け取った JWT に同じ扱いをしてはいけない
-- 戻り先（`next`）は自サイト内の絶対パスのみ許可する（オープンリダイレクト対策）
-- 有効期限は30日。読み取り時に期限切れなら行を消す
+### パスワードの保存
+
+Workers では bcrypt/argon2（ネイティブ拡張）が使えないため、WebCrypto の
+**PBKDF2-HMAC-SHA256** を使う。保存形式は
+`pbkdf2-sha256$<iterations>$<salt_b64url>$<hash_b64url>`。
+
+- 反復回数を値に埋めているのは、後から強度を上げても既存ハッシュを検証し続けられるようにするため
+- 現在は 210,000（OWASP 推奨は 600,000）。Workers の CPU 時間との折り合いで下げており、
+  総当たりはレート制限（docs/04）で併せて抑えている
+- **無料プランの Workers（CPU 10ms/リクエスト）ではこの処理が収まらない。**
+  パスワード認証を使うなら Workers 有料プランが前提
+
+### トークンの扱い
+
+セッションと再設定トークンは、どちらも **Cookie / メールに生の値、DB には SHA-256 だけ**を置く。
+DB が漏れても他人になりすませない・パスワードを変えられないようにするため。
+
+再設定は次の性質を持たせている（`consumePasswordReset` が1つの `batch()` で担保）。
+
+- 1回だけ使える（`used_at` を倒せたかどうかが成否）
+- 期限切れは無効（30分）
+- 成功すると、その利用者の**既存セッションを全て切る**（乗っ取られていた場合に相手を残さない）
+- 成功すると、同じ利用者の**他の未使用トークンも無効化**する（古いメールのリンクを生かさない）
+
+### 既知の弱点
+
+**メールアドレスの到達確認をしていない。** 登録時に確認メールを送っていないため、
+他人のアドレスでの登録を防げず、初回ボーナス3クレジット目当ての連続登録も
+IP 単位のレート制限（1日3件）だけで抑えている。本来の解は登録時のメール確認。
+Resend を入れた今は実装可能なので、有料転換が動き出す前に入れる（docs/06）。
 
 ---
 

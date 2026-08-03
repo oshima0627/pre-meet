@@ -14,8 +14,8 @@
 | 変数 | 種別 | どこで取得 | 備考 |
 |---|---|---|---|
 | `ANTHROPIC_API_KEY` | 秘密（実行時） | Anthropic | 生成に必須 |
-| `GOOGLE_CLIENT_ID` | 秘密（実行時） | Google Cloud | ログイン。公開値だが secret と一緒に管理する |
-| `GOOGLE_CLIENT_SECRET` | 秘密（実行時） | Google Cloud | **絶対にクライアントへ出さない** |
+| `RESEND_API_KEY` | 秘密（実行時） | Resend | パスワード再設定メール。**クライアントへ出さない** |
+| `MAIL_FROM` | 公開（実行時） | 自分で決める | 差出人。検証済みドメインのアドレス |
 | `STRIPE_SECRET_KEY` | 秘密（実行時） | Stripe | `sk_test_...` から |
 | `STRIPE_WEBHOOK_SECRET` | 秘密（実行時） | Stripe | `whsec_...`。デプロイ後に確定 |
 | `NEXT_PUBLIC_APP_URL` | 公開（ビルド時＋実行時） | Cloudflare | **デプロイ後に確定**する自分のURL |
@@ -27,7 +27,7 @@
 > **重要な区別：** `NEXT_PUBLIC_*` は「ビルド時」に画面へ焼き込まれる。
 > Workers Builds の **Build variables** 側に入れる必要がある。
 > それ以外の秘密は「実行時」に Worker が読むので **Variables and Secrets** 側に入れる。
-> （`GOOGLE_CLIENT_SECRET` など秘密は Build 側に置かない）
+> （`RESEND_API_KEY` など秘密は Build 側に置かない）
 
 ---
 
@@ -48,21 +48,22 @@
 > D1 に接続文字列・APIキーは無い。ブラウザから DB を直接叩く経路が存在しないので、
 > Supabase の anon key + RLS より事故が起きにくい。
 
-### 1.5 Google OAuth（ログイン。必須）
+### 1.5 Resend（パスワード再設定メール。必須）
 
-Supabase Auth を廃止したので、ログインは自前の Google OAuth のみ。
+Supabase Auth を廃止したので、ログインは自前のメール＋パスワード。
+**「パスワードを忘れた」を成立させるためにメール送信が要る。**
 
-1. [console.cloud.google.com](https://console.cloud.google.com) → プロジェクト作成
-2. **APIとサービス → OAuth同意画面** を設定（外部・アプリ名・メール）。
-   スコープは `openid` と `email` だけを要求する（氏名・アイコンは保存しない方針）
-3. **認証情報 → 認証情報を作成 → OAuthクライアントID → ウェブアプリケーション**
-4. **承認済みのリダイレクトURI** に **自分のアプリ**のコールバックを登録：
-   - `http://localhost:3000/auth/callback`
-   - `https://<本番URL>/auth/callback`（§6 で本番URLが確定したら追加）
-5. 発行された **クライアントID / シークレット** を
-   `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`（Secret）に登録
+1. [resend.com](https://resend.com) でアカウント作成
+2. **Domains → Add Domain** で送信ドメイン（例 `nexeed-lab.com`）を追加
+3. 表示された **SPF / DKIM の DNS レコード**を Cloudflare の DNS に登録
+   （同じ Cloudflare 内なので、DNS タブに手で追加するだけ）→ Verify が通るまで待つ
+4. **API Keys → Create API Key** → `RESEND_API_KEY`（Secret）に登録
+5. 差出人 `MAIL_FROM` は `wrangler.jsonc` の `vars` に書いてある。
+   自分の検証済みドメインに合わせて書き換えて commit する
 
-> 初回ログイン時の **3クレジット付与** はアプリ側（`/auth/callback`）で行う。
+> ドメイン検証を省いて `onboarding@resend.dev` のまま送ると迷惑メール判定されやすい。
+> 再設定メールが届かない＝ユーザーが締め出されるので、ここは手を抜かないこと。
+> 新規登録時の **3クレジット付与** はアプリ側（`/api/auth/signup`）で行う。
 > 1人1回であることは台帳の部分ユニーク索引で担保している。
 
 ---
@@ -121,8 +122,7 @@ Supabase Auth を廃止したので、ログインは自前の Google OAuth の�
 以下を **Secret** として追加（Encrypt）：
 
 - `ANTHROPIC_API_KEY`
-- `GOOGLE_CLIENT_ID`
-- `GOOGLE_CLIENT_SECRET`
+- `RESEND_API_KEY`
 - `STRIPE_SECRET_KEY`
 - `STRIPE_WEBHOOK_SECRET`（§5.5 で確定してから）
 - `NEXT_PUBLIC_APP_URL`（本番URL。実行時にも参照するため両方に入れる）
@@ -147,9 +147,8 @@ Supabase Auth を廃止したので、ログインは自前の Google OAuth の�
 1. **Cloudflare Build variables**：`NEXT_PUBLIC_APP_URL` を本番URLに更新。
    実行時 Secret 側の `NEXT_PUBLIC_APP_URL` も同じ値に揃える
    （OAuth の `redirect_uri` と Cookie の Secure 属性をこの値から決めるため）
-2. **Google Cloud → 認証情報 → OAuthクライアント**
-   - **承認済みのリダイレクトURI** に
-     `https://premeet.<subdomain>.workers.dev/auth/callback` を追加
+2. **`MAIL_FROM`**（`wrangler.jsonc` の `vars`）が Resend で検証済みの
+   ドメインのアドレスになっているか確認する
 3. **Stripe Webhook** の URL が本番URLになっているか確認（§5.5）
 4. Cloudflare で **再デプロイ**（`NEXT_PUBLIC_APP_URL` はビルド時に焼き込むため必須）
 
@@ -158,7 +157,8 @@ Supabase Auth を廃止したので、ログインは自前の Google OAuth の�
 ## 7. 動作確認（本番URLで）
 
 1. トップで会社URLを入力 → 無料生成 → `/r/<slug>` に結果（事実 1〜4 が出る）
-2. ログイン（Google）→ ログイン後に **3クレジット** 付与を確認
+2. 新規登録（メール＋パスワード）→ 登録後に **3クレジット** 付与を確認
+2.5 ログアウト →「パスワードをお忘れですか？」→ メールが届き、新しいパスワードで入り直せる
 3. 料金ページ → テストカード `4242 4242 4242 4242`（有効期限は未来・CVC任意）で購入
    → Stripe Webhook 経由で残高が増える
 4. 完全版（paid）で生成 → クレジットが 1 消費される
@@ -209,8 +209,12 @@ Supabase Auth を廃止したので、ログインは自前の Google OAuth の�
 - **`D1_ERROR` / DB バインディングが undefined**
   → `wrangler.jsonc` の `database_id` が `REPLACE_WITH_D1_DATABASE_ID` のまま。§1 の実IDを commit。
   KV と違いフォールバックは無く、DB を使う画面がすべて失敗する。
-- **ログインで `redirect_uri_mismatch`**
-  → Google 側の承認済みリダイレクトURIと `NEXT_PUBLIC_APP_URL` + `/auth/callback` が不一致。
+- **登録・ログインで 500（またはタイムアウト）**
+  → パスワードのハッシュ化（PBKDF2）は CPU を使う。Workers **無料プラン**は
+  1リクエスト CPU 10ms なので収まらない。有料プラン（$5/月）が前提。
+- **再設定メールが届かない**
+  → Resend のドメイン検証が未完了か、`MAIL_FROM` が検証済みドメイン外。
+  Resend のダッシュボードで送信ログを確認する。
 - **ログイン後すぐ未ログインに戻る**
   → `NEXT_PUBLIC_APP_URL` が `https://` なのに実アクセスが http（または逆）。
   Cookie の Secure 属性がこの値から決まるため、食い違うとセッションCookieが保存されない。

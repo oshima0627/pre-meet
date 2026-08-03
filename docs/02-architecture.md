@@ -103,7 +103,9 @@ pre-meet/
 │   │   │   └── credit-badge.tsx
 │   │   └── lib/
 │   │       ├── db.ts                    # D1 バインディング → リポジトリ
-│   │       ├── auth.ts                  # セッション（Google OAuth 自前実装）
+│   │       ├── auth.ts                  # セッション（メール＋パスワード自前実装）
+│   │       ├── password.ts              # PBKDF2 ハッシュ
+│   │       ├── email.ts                 # Resend（再設定メール）
 │   │       └── stripe.ts
 │   └── worker/                   # Cloudflare Workers
 │       ├── src/
@@ -138,8 +140,8 @@ pre-meet/
 ```bash
 # --- Next.js (apps/web/.env.local) ---
 # DB(D1) は環境変数ではなくバインディング（wrangler.jsonc の d1_databases）で繋がる
-GOOGLE_CLIENT_ID=                 # Google OAuth（Supabase Auth の代替）
-GOOGLE_CLIENT_SECRET=
+RESEND_API_KEY=                   # パスワード再設定メール（Supabase Auth の代替）
+MAIL_FROM=PreMeet <noreply@example.com>
 STRIPE_SECRET_KEY=
 STRIPE_WEBHOOK_SECRET=
 NEXT_PUBLIC_APP_URL=https://premeet.jp
@@ -148,8 +150,7 @@ WORKER_API_TOKEN=                 # Next.js → Worker の内部認証
 
 # --- Workers (wrangler secret put) ---
 ANTHROPIC_API_KEY=
-GOOGLE_CLIENT_ID=
-GOOGLE_CLIENT_SECRET=
+RESEND_API_KEY=
 SEARCH_API_KEY=                   # Web検索API
 INTERNAL_API_TOKEN=
 ```

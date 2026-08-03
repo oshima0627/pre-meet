@@ -6,7 +6,8 @@ const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL ?? 'https://pre-meet.nexeed-la
 );
 
 // 会員向け・生成物のページは載せない。
-//   /login    ログイン画面
+//   /login /signup /forgot-password /reset-password  認証画面
+//             （再設定リンクはトークン付きなので特に索引させてはいけない）
 //   /reports  ログイン中ユーザーの生成履歴
 //   /r/[slug] 個別のリサーチシート。有料機能の共有リンクであり、
 //             他人の会社情報を検索結果に出すことになるため索引させない

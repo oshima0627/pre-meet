@@ -8,7 +8,7 @@ Phase 1 の実装済みコードを、実サービスに接続して動かすた
 ```
 ブラウザ ─▶ Next.js（apps/web：画面＋API route＝BFF）
                  ├─ Cloudflare D1（DB）      ← マイグレーション適用が必要
-                 ├─ Google OAuth（ログイン）  ← クライアントID/シークレット
+                 ├─ Resend（再設定メール）    ← APIキー＋送信ドメイン検証
                  ├─ Anthropic（生成）        ← APIキー
                  ├─ Stripe（決済）           ← キー＋Webhook登録
                  └─ Brave Search（任意/ニュース）
@@ -40,20 +40,22 @@ npx wrangler d1 create premeet
 > クレジット台帳の SQL を触ったときは `python3 d1/check-schema.py` を流す
 > （残高不足の拒否・二重返還・Webhook 再送を実 SQLite で検証する）。
 
-## 1-2. Google OAuth（ログイン）
+## 1-2. Resend（パスワード再設定メール）
 
-[Google Cloud Console](https://console.cloud.google.com) → 「APIとサービス」→「認証情報」
+認証はメール＋パスワードの自前実装。**「パスワードを忘れた」を成立させるために
+メール送信が要る**ので、Resend を設定する。
 
-1. OAuth 同意画面を設定（外部／公開）。要求するスコープは `openid` と `email` のみ
-2. 「認証情報を作成」→「OAuth 2.0 クライアント ID」→ 種類は **ウェブアプリケーション**
-3. **承認済みのリダイレクト URI** に以下を両方登録する
-   - `http://localhost:3000/auth/callback`
-   - `https://<本番URL>/auth/callback`
-4. クライアント ID / シークレットを `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` に
+1. [resend.com](https://resend.com) でアカウント作成
+2. **Domains** で送信ドメイン（例 `nexeed-lab.com`）を追加し、表示された
+   DNS レコード（SPF / DKIM）を Cloudflare の DNS に登録して検証を通す
+3. **API Keys** でキーを発行 → `RESEND_API_KEY`
+4. 差出人を `MAIL_FROM` に設定（例 `PreMeet <noreply@nexeed-lab.com>`）。
+   検証済みドメインのアドレスであること
 
-> リダイレクト URI は `NEXT_PUBLIC_APP_URL` から組み立てる。値がズレると
-> Google 側で `redirect_uri_mismatch` になるので必ず一致させること。
-> 初回ログイン時の3クレジット付与はアプリ側（`/auth/callback`）で行う。
+> 未設定でもログイン・新規登録は動くが、再設定リンクだけが送れなくなる
+> （＝パスワードを忘れたユーザーが締め出される）。本番前に必ず通すこと。
+> 送信ドメインの検証を省いて `onboarding@resend.dev` のまま運用すると
+> 迷惑メール判定されやすく、実運用に耐えない。
 
 ## 2. Anthropic
 
@@ -88,7 +90,8 @@ npm run dev                  # http://localhost:3000
 
 動作確認の順序:
 1. トップでURLを入れて無料生成 → `/r/<slug>` に結果
-2. ログイン（Google） → 3クレジット付与を確認
+2. 新規登録（メール＋パスワード） → 3クレジット付与を確認
+2.5 ログアウト → 「パスワードをお忘れですか？」→ メールが届き、再設定できる
 3. 料金ページ → テストカード（4242 4242 4242 4242）で購入 → Webhook で残高反映
 4. 完全版（paid）で生成 → クレジット消費
 
@@ -114,8 +117,7 @@ npx wrangler kv namespace create RATE_LIMIT
 
 # シークレットを登録（本番）。値は docs/09 の各サービスで取得したもの
 npx wrangler secret put ANTHROPIC_API_KEY
-npx wrangler secret put GOOGLE_CLIENT_ID
-npx wrangler secret put GOOGLE_CLIENT_SECRET
+npx wrangler secret put RESEND_API_KEY
 npx wrangler secret put STRIPE_SECRET_KEY
 npx wrangler secret put STRIPE_WEBHOOK_SECRET
 npx wrangler secret put NEXT_PUBLIC_APP_URL

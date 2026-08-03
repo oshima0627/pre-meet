@@ -3,7 +3,7 @@
 D1 は SQLite なので、スキーマと台帳操作の意味論はここで確認できる。
 （D1 固有の batch トランザクションは python 側の明示 BEGIN で代用する）
 """
-import sqlite3, uuid, datetime, sys
+import sqlite3, uuid, datetime, sys, pathlib
 
 def now():
     return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.') + \
@@ -11,11 +11,12 @@ def now():
 
 db = sqlite3.connect(':memory:')
 db.execute('PRAGMA foreign_keys = ON')
-db.executescript(open('d1/migrations/0001_initial_schema.sql').read())
-print('OK: スキーマ適用')
+for migration in sorted(pathlib.Path('d1/migrations').glob('*.sql')):
+    db.executescript(migration.read_text())
+    print(f'OK: {migration.name} 適用')
 
 # DB 既定値とアプリ発番の時刻書式が一致するか（辞書順比較の前提）
-db.execute("insert into users (id, google_sub) values ('u-fmt','sub-fmt')")
+db.execute("insert into users (id, email, password_hash) values ('u-fmt','fmt@example.com','x')")
 default_ts = db.execute("select created_at from users where id='u-fmt'").fetchone()[0]
 app_ts = now()
 assert len(default_ts) == len(app_ts) and default_ts.endswith('Z'), (default_ts, app_ts)
@@ -23,7 +24,8 @@ print(f'OK: 時刻書式が一致 (DB={default_ts} / app={app_ts})')
 db.execute("delete from users where id='u-fmt'")
 
 UID = 'user-1'
-db.execute("insert into users (id, google_sub, email) values (?,?,?)", (UID, 'sub-1', 'a@example.com'))
+db.execute("insert into users (id, email, password_hash) values (?,?,?)",
+           (UID, 'a@example.com', 'pbkdf2-sha256$210000$c2FsdA$aGFzaA'))
 
 BALANCE = """select coalesce(sum(amount), 0) from credit_ledger
              where user_id = ? and (expires_at is null or expires_at > ?)"""
@@ -51,19 +53,40 @@ def refund(report_id, amount=1):
     return cur.rowcount > 0
 
 # --- 初回ボーナス（auth.users トリガーの代替） ---
-def signup_bonus(sub, credits=3):
+def signup(email, user_id, credits=3):
+    """createUserWithSignupBonus と同じ2文。users が増えたかで成否を判定する。"""
     exp = '2099-01-01T00:00:00.000Z'
-    cur = db.execute(
-        """insert or ignore into credit_ledger (id, user_id, amount, reason, expires_at, created_at)
-           select ?, u.id, ?, 'bonus', ?, ?
-             from users u where u.google_sub = ?""",
-        (str(uuid.uuid4()), credits, exp, now(), sub))
-    return cur.rowcount > 0
+    with db:
+        cur_user = db.execute(
+            "insert or ignore into users (id, email, password_hash, created_at) values (?,?,?,?)",
+            (user_id, email, 'hash', now()))
+        db.execute(
+            """insert or ignore into credit_ledger (id, user_id, amount, reason, expires_at, created_at)
+               select ?, ?, ?, 'bonus', ?, ?
+                where exists (select 1 from users where id = ? and email = ?)""",
+            (str(uuid.uuid4()), user_id, credits, exp, now(), user_id, email))
+        return cur_user.rowcount > 0
 
-assert signup_bonus('sub-1') is True, '初回ボーナスが付かない'
-assert signup_bonus('sub-1') is False, 'ボーナスが2回付いた'
+# UID は既に作成済みなのでボーナスだけ付ける（上の users insert は空振りする）
+db.execute("""insert or ignore into credit_ledger (id, user_id, amount, reason, expires_at, created_at)
+              values (?,?,?, 'bonus', ?, ?)""",
+           (str(uuid.uuid4()), UID, 3, '2099-01-01T00:00:00.000Z', now()))
+try:
+    db.execute("""insert into credit_ledger (id, user_id, amount, reason, expires_at, created_at)
+                  values (?,?,?, 'bonus', ?, ?)""",
+               (str(uuid.uuid4()), UID, 3, '2099-01-01T00:00:00.000Z', now()))
+    sys.exit('NG: 初回ボーナスが2回付いた')
+except sqlite3.IntegrityError:
+    pass
 assert balance() == 3, balance()
-print('OK: 初回ボーナスは1人1回のみ')
+print('OK: 初回ボーナスは1人1回のみ（部分ユニーク索引）')
+
+# メール重複した登録が、既存アカウントにボーナスを付けてしまわないこと
+before = balance()
+assert signup('a@example.com', 'someone-else') is False, 'メール重複で登録できてしまった'
+assert balance() == before, 'メール重複時に既存アカウントへボーナスが付いた'
+assert db.execute("select count(*) from users where id='someone-else'").fetchone()[0] == 0
+print('OK: メール重複の登録は既存アカウントに一切触れない')
 
 # --- レポート行を用意 ---
 db.execute("insert into companies (id, domain) values ('c1','example.com')")
@@ -225,5 +248,52 @@ s = db.execute(f"""select r.id from research_reports r
                ('2099-01-01T00:00:00.000Z', UID)).fetchall()
 assert len(s) > 0, s
 print('OK: reconcileStaleReports の抽出クエリ')
+
+# --- パスワード再設定（使い切り・期限・セッション全切断） ---
+def make_reset(token_hash, expires_at):
+    db.execute("insert into password_resets (id, user_id, created_at, expires_at) values (?,?,?,?)",
+               (token_hash, UID, now(), expires_at))
+
+VALID = ("select user_id from password_resets "
+         "where id = ? and used_at is null and expires_at > ?")
+
+def consume_reset(token_hash, new_hash):
+    n = now()
+    with db:
+        db.execute(f"update users set password_hash = ? where id = ({VALID})",
+                   (new_hash, token_hash, n))
+        db.execute(f"delete from sessions where user_id = ({VALID})", (token_hash, n))
+        db.execute(f"""update password_resets set used_at = ?
+                        where used_at is null and id <> ? and user_id = ({VALID})""",
+                   (n, token_hash, token_hash, n))
+        cur = db.execute("""update password_resets set used_at = ?
+                             where id = ? and used_at is null and expires_at > ?""",
+                         (n, token_hash, n))
+        return cur.rowcount > 0
+
+FUTURE, PAST = '2099-01-01T00:00:00.000Z', '2000-01-01T00:00:00.000Z'
+make_reset('tok-live', FUTURE)
+make_reset('tok-sibling', FUTURE)
+make_reset('tok-expired', PAST)
+
+assert consume_reset('tok-expired', 'nope') is False, '期限切れトークンが通った'
+assert db.execute("select password_hash from users where id=?", (UID,)).fetchone()[0] != 'nope'
+print('OK: 期限切れの再設定トークンを拒否')
+
+# セッションが張られた状態から再設定する
+db.execute("insert into sessions (id,user_id,expires_at) values ('sess-a',?,?)", (UID, FUTURE))
+db.execute("insert into sessions (id,user_id,expires_at) values ('sess-b',?,?)", (UID, FUTURE))
+assert consume_reset('tok-live', 'new-hash') is True, '有効なトークンが通らない'
+assert db.execute("select password_hash from users where id=?", (UID,)).fetchone()[0] == 'new-hash'
+assert db.execute("select count(*) from sessions where user_id=?", (UID,)).fetchone()[0] == 0, \
+    '再設定後もセッションが残っている'
+print('OK: 再設定でパスワード更新＋全セッション切断')
+
+assert consume_reset('tok-live', 'again') is False, '同じリンクが2回使えた'
+assert db.execute("select password_hash from users where id=?", (UID,)).fetchone()[0] == 'new-hash'
+print('OK: 再設定リンクは1回だけ使える')
+
+assert consume_reset('tok-sibling', 'sibling') is False, '古い未使用トークンが生き残っていた'
+print('OK: 再設定すると同一ユーザーの他の未使用トークンも無効化される')
 
 print('\n全チェック通過')

@@ -33,13 +33,14 @@
   "input": "https://example.co.jp",
   "inputType": "url",            // url | name
   "tier": "free",                // free | paid
-  "ownContext": {                // 任意。指定すると切り口の精度が上がる
-    "companyName": "Nexeed Lab",
-    "serviceSummary": "中小企業向けの業務システム受託開発",
-    "targetCustomer": "従業員10〜100名の地方企業"
-  }
+  "ownContext": {                // 任意。完全版のみ有効。切り口を商材領域に寄せる
+    "useCase": "saas_system"     // ai_dx / recruiting / web_marketing /
+  }                              // saas_system / advertising / consulting / other
 }
 ```
+
+> `useCase` が `other`・未指定の場合はサーバー側で `ownContext: null` に潰す。
+> 出力は汎用のままなのに、区別するとキャッシュだけ外れて原価が無駄になるため。
 
 **Response 202**
 

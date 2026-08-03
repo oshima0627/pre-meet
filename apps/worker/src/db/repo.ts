@@ -70,14 +70,14 @@ export interface ReportRepo {
   // ドメインの会社行を確保して company_id を返す（無ければ作成）。
   ensureCompany(domain: string, name: string | null): Promise<string>;
   // 同一ドメイン・同一tierの「done」レポートが ttlDays 以内にあれば返す（無ければ null）。
-  // 自社情報つき（ownContext）は出力が変わるためキャッシュ対象外にする。
+  // 用途つき（ownContext）は Stage2 の出力が変わるためキャッシュ対象外にする。
   getRecentDoneReport(
     domain: string,
     tier: Tier,
     ttlDays: number,
   ): Promise<ResearchReport | null>;
   createReport(input: CreateReportInput): Promise<string>; // 返り値=report_id（status=queued）
-  // 完了保存。ownContext は自社URLから解決した実際の文脈（結果画面の「加味」表示に使う）。
+  // 完了保存。ownContext は正規化済みの売り手の文脈（結果画面の「加味」表示に使う）。
   completeReport(
     reportId: string,
     result: ResearchResult,

@@ -54,11 +54,9 @@ export function ResearchForm({ loggedIn = false }: { loggedIn?: boolean }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0); // 経過秒
-  // 自社情報（任意）。完全版(paid)の切り口・質問・反論を、依頼主の商材に合わせて
-  // 最適化するための文脈。無料版は Stage2 を実行しないため送らない。
+  // 商材タイプ（任意）。完全版(paid)の切り口・質問・反論を依頼主の商材に寄せる。
+  // 無料版は Stage2 を実行しないため送らない。
   const [useCase, setUseCase] = useState<SellerUseCase>('other');
-  // 自社URL（任意）。入れると公開情報から自社文脈をサーバー側で補完する。
-  const [ownUrl, setOwnUrl] = useState('');
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const router = useRouter();
 
@@ -96,11 +94,11 @@ export function ResearchForm({ loggedIn = false }: { loggedIn?: boolean }) {
           input,
           inputType: guessType(input),
           tier,
-          // 完全版のときだけ自社文脈を送る（無料版では使われず、キャッシュも外れるため）。
-          // 用途を選ぶ or 自社URLを入れた場合に送る（どちらか一方でも切り口が変わる）。
+          // 完全版のときだけ送る（無料版では使われず、キャッシュも外れるため）。
+          // 用途が未選択なら送らない（送ると出力は汎用のままキャッシュだけ外れる）
           ownContext:
-            tier === 'paid' && (useCase !== 'other' || ownUrl.trim())
-              ? { useCase, ownUrl: ownUrl.trim() || null }
+            tier === 'paid' && useCase !== 'other'
+              ? { useCase }
               : null,
         }),
       });
@@ -255,50 +253,31 @@ export function ResearchForm({ loggedIn = false }: { loggedIn?: boolean }) {
         )}
       </div>
 
-      {/* 自社情報（任意）。完全版のときだけ表示・送信し、切り口を商材に最適化する。 */}
+      {/* 用途（任意）。完全版のときだけ表示・送信し、切り口を商材領域に寄せる。 */}
       {tier === 'paid' && (
         <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
-          <p className="text-sm font-semibold text-slate-800">
-            自社情報 <span className="font-normal text-slate-400">（任意）</span>
-          </p>
+          <label
+            htmlFor="use-case"
+            className="block text-sm font-semibold text-slate-800"
+          >
+            あなたの商材 <span className="font-normal text-slate-400">（任意）</span>
+          </label>
           <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
-            入力すると、完全版の切り口・ヒアリング質問・想定反論をあなたの商材に合わせて最適化します。
+            選ぶと、完全版の切り口・ヒアリング質問・想定反論をその商材に合わせて最適化します。
           </p>
-          <div className="mt-3 space-y-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">
-                あなたの用途（商材タイプ）
-              </label>
-              <select
-                value={useCase}
-                onChange={(e) => setUseCase(e.target.value as SellerUseCase)}
-                className="field py-2.5 text-sm"
-                disabled={loading}
-              >
-                {USE_CASE_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">
-                自社URL <span className="font-normal text-slate-400">（任意）</span>
-              </label>
-              <input
-                type="text"
-                value={ownUrl}
-                onChange={(e) => setOwnUrl(e.target.value)}
-                placeholder="https://自社サイト.co.jp"
-                className="field py-2.5 text-sm"
-                disabled={loading}
-              />
-              <p className="mt-1 text-xs text-slate-400">
-                入れると自社サイトの公開情報から商材の文脈を自動で読み取ります。
-              </p>
-            </div>
-          </div>
+          <select
+            id="use-case"
+            value={useCase}
+            onChange={(e) => setUseCase(e.target.value as SellerUseCase)}
+            className="field mt-3 py-2.5 text-sm"
+            disabled={loading}
+          >
+            {USE_CASE_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
         </div>
       )}
 

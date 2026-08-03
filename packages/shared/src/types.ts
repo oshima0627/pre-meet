@@ -50,16 +50,21 @@ export type SellerUseCase =
   | 'consulting' // 経営・業務コンサル
   | 'other'; // その他/未指定（汎用）
 
-// 自社サービス情報（US-07）。生成時点の値をスナップショットで保持する。
-// すべて任意（未入力なら汎用出力）。useCase だけでも切り口の最適化に効く。
-// ownUrl を入れると、その公開情報から companyName/serviceSummary/targetCustomer を
-// 自動抽出して埋める（サーバー側で解決。会社factsはキャッシュされる）。
+// 売り手（依頼主）の文脈。生成時点の値をスナップショットで保持する。
+// 保持するのは「用途（商材タイプ）」だけ。任意で、未指定なら汎用出力になる。
+//
+// かつては自社URLを受け取り、その公開情報を収集して社名・サービス概要・想定顧客を
+// 自動抽出していたが廃止した。理由は原価防衛（CLAUDE.md 原則1）— 1回の生成につき
+// 相手企業とは別にもう1社ぶんのクロール＋Stage1呼び出しが走り、
+// レポート1枚あたりの原価が読めなくなるため。
 export interface OwnContext {
   useCase?: SellerUseCase | null;
-  ownUrl?: string | null;
-  companyName?: string | null;
-  serviceSummary?: string | null;
-  targetCustomer?: string | null;
+}
+
+// 用途が実際に出力へ効くか。'other'（未選択）は汎用出力なので「指定なし」と同じ扱いにする。
+// キャッシュの可否判定にも使う（効かない指定でキャッシュを外すと無駄な生成が走る）。
+export function hasEffectiveOwnContext(own: OwnContext | null): boolean {
+  return own?.useCase != null && own.useCase !== 'other';
 }
 
 // モデル呼び出し1回分の使用量。原価計測（docs/03 の cost_usd）に使う

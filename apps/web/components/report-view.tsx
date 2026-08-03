@@ -1,4 +1,4 @@
-import type { ResearchReport } from '@premeet/shared';
+import { hasEffectiveOwnContext, type ResearchReport } from '@premeet/shared';
 import { LockedSection } from './locked-section';
 
 // 確信度の enum を日本語ラベル＋配色に変換する（UIに英語の生値を出さない）。
@@ -9,7 +9,7 @@ const CONFIDENCE: Record<string, { label: string; cls: string }> = {
   low: { label: '確度 低', cls: 'bg-slate-100 text-slate-500 ring-slate-200' },
 };
 
-// 用途（売り手商材）の表示ラベル。「自社情報を加味」バナーで使う。
+// 用途（売り手商材）の表示ラベル。「商材を加味」バナーで使う。
 const USE_CASE_LABEL: Record<string, string> = {
   ai_dx: 'AIコンサル・DX支援',
   recruiting: '人材紹介・採用支援',
@@ -35,12 +35,8 @@ export function ReportView({ report }: { report: ResearchReport }) {
   const f = report.facts;
   const h = report.hypothesis;
   const own = report.ownContext;
-  // 自社文脈が実際に加味されたか（用途 or 解決した自社情報のいずれか）。
-  const ownUsed =
-    own != null &&
-    ((own.useCase != null && own.useCase !== 'other') ||
-      Boolean(own.companyName) ||
-      Boolean(own.serviceSummary));
+  // 商材が実際に加味されたか（'other' は汎用出力なので加味していない扱い）。
+  const ownUsed = hasEffectiveOwnContext(own);
 
   return (
     <div className="space-y-5">
@@ -55,15 +51,13 @@ export function ReportView({ report }: { report: ResearchReport }) {
         </span>
       </p>
 
-      {/* 自社情報を加味した場合はそれを明示（何が反映されたか分かるように） */}
-      {ownUsed && (
+      {/* 商材を加味した場合はそれを明示（何が反映されたか分かるように） */}
+      {ownUsed && own?.useCase && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-indigo-100 bg-indigo-50/60 px-3 py-2 text-xs text-indigo-700">
           <span aria-hidden>🎯</span>
-          <span className="font-semibold">自社情報を加味しています</span>
-          {own?.companyName && <span>／ {own.companyName}</span>}
-          {own?.useCase && own.useCase !== 'other' && (
-            <span>／ 用途: {USE_CASE_LABEL[own.useCase] ?? own.useCase}</span>
-          )}
+          <span className="font-semibold">
+            商材「{USE_CASE_LABEL[own.useCase] ?? own.useCase}」を加味しています
+          </span>
         </div>
       )}
 

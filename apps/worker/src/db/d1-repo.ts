@@ -127,7 +127,7 @@ export function createD1Repo(db: D1Like): ReportRepo {
              from research_reports r
              join companies c on c.id = r.company_id
             where c.domain = ? and r.tier = ? and r.status = 'done'
-              and r.own_context is null  -- 自社情報つきは出力が変わるためキャッシュ対象外
+              and r.own_context is null  -- 用途つきは出力が変わるためキャッシュ対象外
             order by r.completed_at desc
             limit 1`,
         )
@@ -219,7 +219,7 @@ export function createD1Repo(db: D1Like): ReportRepo {
         .bind(
           toJsonColumn(result.facts),
           toJsonColumn(result.hypothesis),
-          // 自社URLから解決した実際の自社文脈で上書き（createReport 時点は生の入力）
+          // 正規化済みの売り手の文脈で上書き（createReport 時点は生の入力）
           toJsonColumn(ownContext),
           result.usage.stage1.model,
           result.usage.stage2?.model ?? null,

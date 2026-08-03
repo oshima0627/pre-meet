@@ -1,4 +1,9 @@
-import type { OwnContext, ResearchReport, Tier } from '@premeet/shared';
+import {
+  hasEffectiveOwnContext,
+  type OwnContext,
+  type ResearchReport,
+  type Tier,
+} from '@premeet/shared';
 import type { WorkerConfig } from './lib/env.js';
 import { AppError } from './lib/errors.js';
 import { normalizeUrl } from './collector/discover.js';
@@ -33,35 +38,11 @@ export type BeginResult =
   | { kind: 'cached'; slug: string; report: ResearchReport }
   | { kind: 'queued'; reportId: string; slug: string; startUrl: string };
 
-// 自社URLが指定されていれば、その公開情報（Stage1 facts）から自社文脈を補完する。
-// 自社factsは会社単位キャッシュ（getFreshCompany）が効くので、同じ売り手の
-// 繰り返し利用はほぼ無償＝原価防衛と両立する。取得失敗は致命ではない
-// （用途だけ渡して続行する）。手入力があればそれを優先する。
-async function resolveOwnContext(
-  own: OwnContext | null,
-  config: WorkerConfig,
-  repo: ReportRepo,
-): Promise<OwnContext | null> {
-  if (!own?.ownUrl) return own;
-  try {
-    const start = normalizeUrl(own.ownUrl);
-    // tier=free で呼ぶと Stage2 は走らず facts のみ得られる（安価モデル1回）
-    const res = await runResearchCached(
-      { input: start.toString(), inputType: 'url', tier: 'free', ownContext: null },
-      config,
-      repo,
-    );
-    const f = res.facts;
-    return {
-      ...own,
-      companyName: own.companyName ?? f.companyName,
-      serviceSummary: own.serviceSummary ?? f.summary,
-      targetCustomer:
-        own.targetCustomer ?? (f.customers.segments.join('、') || null),
-    };
-  } catch {
-    return own;
-  }
+// 保存・生成に渡す売り手の文脈を1箇所で正規化する。
+// 実質的に効かない指定（用途が未選択）は null に潰す。そうしないと
+// キャッシュ判定だけ外れて、出力は汎用のまま生成が走る＝原価の無駄になる。
+function normalizeOwnContext(own: OwnContext | null): OwnContext | null {
+  return hasEffectiveOwnContext(own) ? { useCase: own?.useCase } : null;
 }
 
 // 共有リンク用のスラッグ。推測・総当たりで他人のレポートを引けないよう、
@@ -96,11 +77,11 @@ export async function beginResearch(
       ? await resolveNameToUrl(input.input, config)
       : normalizeUrl(input.input);
   const domain = start.host;
-  const hasOwnContext = input.ownContext != null;
+  const own = normalizeOwnContext(input.ownContext);
 
   // 3) キャッシュ確認は課金より前（docs/04: 順序を間違えると「キャッシュヒットなのに課金」）。
-  //    自社情報つきは出力が変わるためキャッシュ対象外。
-  if (!hasOwnContext) {
+  //    用途つきは Stage2 の出力が変わるためキャッシュ対象外。
+  if (!own) {
     const cachedReport = await repo.getRecentDoneReport(
       domain,
       input.tier,
@@ -152,7 +133,7 @@ export async function beginResearch(
     tier: input.tier,
     userId: input.userId,
     anonId: input.userId ? null : input.anonId,
-    ownContext: input.ownContext,
+    ownContext: own,
   });
 
   // 有料はここでクレジットを消費（キャッシュ確認の後＝docs/04 の順序）
@@ -181,8 +162,7 @@ export async function finishResearch(
   startUrl: string,
 ): Promise<void> {
   const { repo, config } = deps;
-  // 自社URLがあれば公開情報から自社文脈を補完してから生成する（用途と併用）。
-  const effectiveOwn = await resolveOwnContext(input.ownContext, config, repo);
+  const effectiveOwn = normalizeOwnContext(input.ownContext);
   try {
     const result = await runResearchCached(
       {

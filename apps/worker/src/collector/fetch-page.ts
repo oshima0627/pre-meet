@@ -6,8 +6,30 @@ import { assertPublicUrl } from './ssrf.js';
 // 実運用では config.maxPageChars で上書きする（原価チューニングのため）。
 export const DEFAULT_PAGE_CHARS = 8_000;
 
+// 正規表現にかける前に切るHTMLの既定上限。実運用では config.maxHtmlChars で上書きする。
+// htmlToText / extractLinks は入力長に比例してCPUを食い、Workers のCPU時間制限に
+// 直結するため、本文トリム（maxChars）ではなく「正規表現に渡す前」で縛る必要がある。
+//
+// 値が大きいのは意図的。実測では本文がHTMLの数%しかなく、しかも後ろの方に
+// 固まっているサイトがある（例: 286KB のHTMLで、先頭100KBに切ると本文が
+// 5,667字→1,113字まで落ちた）。ここは「普通のページを削る」ためではなく、
+// 数MB級の病的なページでCPUが暴走するのを止める安全弁として置いている。
+export const DEFAULT_MAX_HTML_CHARS = 400_000;
+
 // リダイレクトの最大追跡数。無限ループ・遅延攻撃を避ける。
 const MAX_REDIRECTS = 5;
+
+// HTML 以外（PDF・画像・ZIP等）は本文抽出しても意味が無いうえ、
+// 巨大バイナリを文字列化するとCPUとメモリを浪費する。
+function isHtmlLike(contentType: string | null): boolean {
+  if (!contentType) return true; // 未申告は従来どおり読んでみる
+  const type = contentType.toLowerCase();
+  return (
+    type.includes('text/html') ||
+    type.includes('application/xhtml') ||
+    type.includes('text/plain')
+  );
+}
 
 export interface FetchedPage {
   url: string;
@@ -21,6 +43,7 @@ export interface FetchedPage {
 export async function fetchRaw(
   url: string,
   timeoutMs = 10_000,
+  maxHtmlChars = DEFAULT_MAX_HTML_CHARS,
 ): Promise<FetchedPage> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -41,7 +64,12 @@ export async function fetchRaw(
         current = new URL(loc, current);
         continue;
       }
-      const html = await res.text();
+      // HTML でないものは中身を読まずに捨てる（PDF/画像へのリンクを踏んでも無害にする）
+      if (!isHtmlLike(res.headers.get('content-type'))) {
+        return { url: current.toString(), status: res.status, html: '' };
+      }
+      // 後段の正規表現に渡す前にここで切る。CPU時間の上限をこの1箇所で決める
+      const html = (await res.text()).slice(0, maxHtmlChars);
       return { url: current.toString(), status: res.status, html };
     }
     // リダイレクトが多すぎるサイトは取得失敗扱い（原価・時間の暴走を防ぐ）

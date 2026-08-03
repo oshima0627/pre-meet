@@ -119,6 +119,10 @@ npx wrangler d1 migrations apply premeet --remote
 # kv_namespaces[].id（<REPLACE_WITH_KV_ID>）に貼る
 npx wrangler kv namespace create RATE_LIMIT
 
+# リサーチ生成のジョブキュー（無料プランでも使える）。名前は wrangler.jsonc の
+# queues.producers[].queue と一致させること。これが無いとデプロイに失敗する
+npx wrangler queues create premeet-research
+
 # シークレットを登録（本番）。値は docs/09 の各サービスで取得したもの
 npx wrangler secret put ANTHROPIC_API_KEY
 npx wrangler secret put RESEND_API_KEY
@@ -131,16 +135,23 @@ npm run cf:deploy                            # build → deploy
 # ローカルで Workers 実行を確認: npm run cf:preview
 ```
 
-- `wrangler.jsonc` … Worker 名・`nodejs_compat`・D1（`DB`）と KV（`RATE_LIMIT`）のバインディング
+- `wrangler.jsonc` … Worker 名・`nodejs_compat`・D1（`DB`）/ KV（`RATE_LIMIT`）/
+  Queue（`RESEARCH_QUEUE`）のバインディング
+- `custom-worker.ts` … Worker のエントリ。OpenNext の fetch ハンドラに Queue
+  コンシューマを足している（`main` はここを指す）
 - `open-next.config.ts` … OpenNext 既定構成
-- `lib/cf.ts` … 実行時に `env.RATE_LIMIT` を取り出し `getKv()` へ渡す（本番で共有KVが効く）
+- `lib/cf.ts` … 実行時に `env.RATE_LIMIT` / `env.RESEARCH_QUEUE` を取り出す
 
-### 生成の非同期化（本番前に推奨）
+### 生成の非同期化（実装済み・必須）
 
-Worker には実行時間の上限がある。最大90秒のインライン生成は超過しうるので、
-docs/02 通り **Queues** で非同期化するのが安全:
-`/api/research` はジョブ投入だけ → 消費 Worker が生成 → クライアントは `/api/status` を
-ポーリング。まず動作確認はインラインでも可。
+生成は **Cloudflare Queues** 経由で走る。`/api/research` はジョブ投入だけを行い、
+コンシューマ（`custom-worker.ts` の `queue()` → `handleResearchJob`）が生成する。
+クライアントは `/api/status/[slug]` をポーリングして完了を待つ。
+
+これは最適化ではなく前提条件。`ctx.waitUntil()` は**レスポンス送信後30秒**しか
+実行を延長しないため、収集＋Stage1＋Stage2（実測で1.5〜3分）は必ず途中で殺され、
+レポートが `queued` のまま残る。Queue コンシューマはリクエストのライフサイクルから
+独立して走るのでこの制限を受けない。
 
 ### 代替: Vercel
 

@@ -1,16 +1,19 @@
 import type { KvStore } from '@premeet/worker';
 
-// Cloudflare の実行コンテキスト（waitUntil）を取り出す。レスポンス返却後も背景処理を
-// 継続させて生成を完了させるために使う（同期リクエストの90秒の壁を回避）。
+// リサーチ生成のジョブキュー（RESEARCH_QUEUE）を取り出す。
+//
+// 生成は waitUntil ではなく Queue に載せる。waitUntil はレスポンス送信後
+// 「最大30秒」しか実行を延長せず、収集＋Stage1＋Stage2 で数分かかる生成は
+// 必ず途中で殺されるため（レポートが queued のまま残る）。
 // CF 外（next dev / build）では undefined を返す。
-export async function getExecutionCtx(): Promise<
-  { waitUntil(p: Promise<unknown>): void } | undefined
+export async function getResearchQueue(): Promise<
+  { send(body: unknown): Promise<void> } | undefined
 > {
   try {
     const { getCloudflareContext } = await import('@opennextjs/cloudflare');
-    const { ctx } = getCloudflareContext();
-    return ctx && typeof ctx.waitUntil === 'function' ? ctx : undefined;
+    return getCloudflareContext().env.RESEARCH_QUEUE;
   } catch {
+    // CF 外（next dev / next build）ではバインディングが無い
     return undefined;
   }
 }

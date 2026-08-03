@@ -42,6 +42,9 @@ export interface AuthRepo {
     userId: string;
     expiresAt: string;
   }): Promise<void>;
+  // 再設定画面で鍵導出のソルトを再現するためにメールを引く（読み取りのみ。
+  // トークンは消費しない）。無効・期限切れ・使用済みなら null。
+  findPasswordResetEmail(tokenHash: string): Promise<string | null>;
   // トークンを消費してパスワードを差し替える。成功したら true。
   // 期限切れ・使用済み・存在しないトークンは false（何も変えない）。
   consumePasswordReset(input: {
@@ -156,6 +159,17 @@ export function createD1AuthRepo(db: D1Like): AuthRepo {
           )
           .bind(tokenHash, userId, now, expiresAt),
       ]);
+    },
+
+    async findPasswordResetEmail(tokenHash) {
+      const row = await db
+        .prepare(
+          `select u.email from password_resets p join users u on u.id = p.user_id
+            where p.id = ? and p.used_at is null and p.expires_at > ?`,
+        )
+        .bind(tokenHash, nowIso())
+        .first<{ email: string }>();
+      return row?.email ?? null;
     },
 
     async consumePasswordReset({ tokenHash, passwordHash }) {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { deriveClientKey, KDF_VERSION } from '@/lib/password-kdf';
 
 type Mode = 'login' | 'signup';
 
@@ -13,8 +14,10 @@ interface ApiError {
   error?: { code?: string; message?: string };
 }
 
-// ログイン / 新規登録の共通フォーム。成功したら画面全体を読み込み直して
-// ヘッダーのログイン状態と残高を確実に反映させる。
+// ログイン / 新規登録の共通フォーム。
+// パスワードはサーバーへ送らず、ここで鍵に変換してから送る（docs/03）。
+// PBKDF2 は端末で 0.2〜0.6 秒かかるため、押した直後の表示を「確認中…」にする。
+// 成功したら画面全体を読み込み直してヘッダーの残高を確実に反映させる。
 export function AuthForm({
   mode,
   next,
@@ -36,10 +39,11 @@ export function AuthForm({
     setError(null);
     setLoading(true);
     try {
+      const key = await deriveClientKey(email, password);
       const res = await fetch(copy.endpoint, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, kdfVersion: KDF_VERSION, key }),
       });
       if (res.ok) {
         window.location.href = next;

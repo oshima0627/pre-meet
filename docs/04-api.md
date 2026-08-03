@@ -185,6 +185,17 @@ Supabase Auth を廃止し、メール＋パスワードの自前実装に置き
 | `POST /api/auth/forgot-password` | 再設定リンクをメール送信（Resend） |
 | `POST /api/auth/reset-password` | 新しいパスワードを設定。全セッションを切断 |
 
+### リクエストの形
+
+`signup` / `login` / `reset-password` は**パスワードを受け取らない。**
+ブラウザで導出した鍵を受け取る（docs/03）。
+
+```json
+{ "email": "you@example.com", "kdfVersion": 1, "key": "<base64url 43文字>" }
+```
+
+`kdfVersion` が未知、または `key` の形式が不正なら 400（`login` は 401 に丸める）。
+
 ### 応答の設計
 
 - **ログイン失敗は理由を区別しない。** 「メールが存在しない」と「パスワードが違う」を

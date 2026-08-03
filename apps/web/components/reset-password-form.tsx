@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { deriveClientKey, KDF_VERSION } from '@/lib/password-kdf';
 
 interface ApiError {
   error?: { message?: string };
@@ -10,9 +11,13 @@ interface ApiError {
 // 成功後は自動ログインせずログイン画面へ送る。
 export function ResetPasswordForm({
   token,
+  email,
   passwordMinLength,
 }: {
   token: string;
+  // 鍵導出のソルトはメールから作るので、ログイン時と同じ値を再現するために必要。
+  // サーバーがトークンから引いて渡している（利用者に入力させない）
+  email: string;
   passwordMinLength: number;
 }) {
   const [password, setPassword] = useState('');
@@ -31,10 +36,11 @@ export function ResetPasswordForm({
     }
     setLoading(true);
     try {
+      const key = await deriveClientKey(email, password);
       const res = await fetch('/api/auth/reset-password', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ token, password }),
+        body: JSON.stringify({ token, kdfVersion: KDF_VERSION, key }),
       });
       if (res.ok) {
         setDone(true);

@@ -9,7 +9,7 @@ import { getKv } from '@/lib/kv';
 import { getRateLimitKv } from '@/lib/cf';
 import { getIpHash } from '@/lib/request';
 import { establishSession, hashForKey } from '@/lib/auth';
-import { normalizeEmail, verifyPassword } from '@/lib/password';
+import { normalizeEmail, readClientKeyInput, verifyClientKey } from '@/lib/password';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -25,10 +25,15 @@ const GENERIC_FAILURE = {
 
 export async function POST(req: Request) {
   try {
-    const body = (await req.json()) as { email?: unknown; password?: unknown };
+    const body = (await req.json()) as {
+      email?: unknown;
+      kdfVersion?: unknown;
+      key?: unknown;
+    };
     const email = normalizeEmail(body.email);
-    const password = typeof body.password === 'string' ? body.password : '';
-    if (!email || !password) {
+    // パスワード本体は届かない。ブラウザで導出済みの鍵を照合する（docs/03）
+    const derived = readClientKeyInput(body);
+    if (!email || !derived) {
       return NextResponse.json(GENERIC_FAILURE, { status: 401 });
     }
 
@@ -54,7 +59,7 @@ export async function POST(req: Request) {
 
     const authRepo = await getAuthRepo();
     const found = await authRepo.getUserCredentials(email);
-    const ok = found ? await verifyPassword(password, found.passwordHash) : false;
+    const ok = found ? await verifyClientKey(derived.key, found.passwordHash) : false;
     if (!found || !ok) {
       await bumpLoginAttempt(kv, attempt);
       return NextResponse.json(GENERIC_FAILURE, { status: 401 });

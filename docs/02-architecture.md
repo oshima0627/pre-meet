@@ -104,7 +104,8 @@ pre-meet/
 │   │   └── lib/
 │   │       ├── db.ts                    # D1 バインディング → リポジトリ
 │   │       ├── auth.ts                  # セッション（メール＋パスワード自前実装）
-│   │       ├── password.ts              # PBKDF2 ハッシュ
+│   │       ├── password-kdf.ts          # ブラウザ側の鍵導出（PBKDF2）
+│   │       ├── password.ts              # サーバー側の保存・照合
 │   │       ├── email.ts                 # Resend（再設定メール）
 │   │       └── stripe.ts
 │   └── worker/                   # Cloudflare Workers

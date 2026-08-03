@@ -1,54 +1,52 @@
-// パスワードのハッシュ化。Workers では bcrypt/argon2（ネイティブ拡張）が使えないため、
-// WebCrypto の PBKDF2-HMAC-SHA256 を使う。
+import {
+  fromBase64Url,
+  isKnownKdfVersion,
+  isValidClientKey,
+  toBase64Url,
+} from './password-kdf';
+
+// サーバー側のパスワード保存。重い鍵導出（PBKDF2）はブラウザで済んでいるので、
+// ここでやるのは「受け取った鍵をソルトつきで1回ハッシュする」だけ。
+// SHA-256 1回で足りる理由: 受け取る鍵は 256bit の高エントロピー値で、
+// 辞書攻撃もレインボーテーブルも成立しない。攻撃者が DB を盗んでも、
+// パスワードを1つ試すたびにブラウザ側の60万回を自分で回す必要がある。
 //
-// 反復回数について: OWASP の推奨は 600,000 だが、Workers の CPU 時間を食うため
-// 210,000 にしている（ログイン試行にはレート制限をかけている。guard.ts）。
-// 上げたくなったら定数を変えるだけでよい。反復回数はハッシュ文字列に埋め込んで
-// いるので、既存ユーザーのハッシュは古い回数のまま検証でき、壊れない。
-//
-// ※ 無料プランの Workers は1リクエストあたり CPU 10ms なので、この処理は
-//    どの反復回数でも超過する。パスワード認証を使うなら Workers 有料プランが前提。
-const ITERATIONS = 210_000;
+// CPU コストはマイクロ秒オーダーなので、Workers 無料プランの 10ms に収まる。
+
 const SALT_BYTES = 16;
-const KEY_BITS = 256;
-const ALGORITHM = 'pbkdf2-sha256';
+const SCHEME = 'pbkdf2c'; // client-side PBKDF2 + server-side digest
 
-// パスワードの長さ制限。下限は最低限の強度、上限は無駄に長い入力での
-// メモリ確保を避けるためのガード（PBKDF2 の計算量は長さに比例しない）。
-export const PASSWORD_MIN_LENGTH = 8;
-export const PASSWORD_MAX_LENGTH = 200;
-
-function toBase64Url(bytes: Uint8Array): string {
-  let s = '';
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+// 保存形式: pbkdf2c-v<kdfVersion>$<serverSalt_b64url>$<digest_b64url>
+// kdfVersion を含めるのは、後でブラウザ側の反復回数を上げたときに
+// 「この人はまだ旧版」を判別して移行させるため（docs/03）。
+function encode(version: number, salt: Uint8Array, digest: Uint8Array): string {
+  return `${SCHEME}-v${version}$${toBase64Url(salt)}$${toBase64Url(digest)}`;
 }
 
-function fromBase64Url(value: string): Uint8Array {
-  const b64 = value.replace(/-/g, '+').replace(/_/g, '/');
-  const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
-  const bin = atob(padded);
-  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+function decode(
+  stored: string,
+): { version: number; salt: Uint8Array; digest: Uint8Array } | null {
+  const [scheme, saltRaw, digestRaw] = stored.split('$');
+  if (!scheme || !saltRaw || !digestRaw) return null;
+  const m = /^pbkdf2c-v(\d+)$/.exec(scheme);
+  if (!m) return null;
+  try {
+    return {
+      version: Number(m[1]),
+      salt: fromBase64Url(saltRaw),
+      digest: fromBase64Url(digestRaw),
+    };
+  } catch {
+    return null;
+  }
 }
 
-async function derive(
-  password: string,
-  salt: Uint8Array,
-  iterations: number,
-): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(password),
-    'PBKDF2',
-    false,
-    ['deriveBits'],
-  );
-  const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', hash: 'SHA-256', salt: salt as BufferSource, iterations },
-    key,
-    KEY_BITS,
-  );
-  return new Uint8Array(bits);
+async function digestKey(salt: Uint8Array, clientKey: string): Promise<Uint8Array> {
+  const key = fromBase64Url(clientKey);
+  const buf = new Uint8Array(salt.length + key.length);
+  buf.set(salt, 0);
+  buf.set(key, salt.length);
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', buf as BufferSource));
 }
 
 // 比較の所要時間を入力に依存させない（一致位置から桁数を推測されないため）
@@ -59,44 +57,41 @@ function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
-// 保存形式: pbkdf2-sha256$<iterations>$<salt_b64url>$<hash_b64url>
-export async function hashPassword(password: string): Promise<string> {
+export async function hashClientKey(
+  clientKey: string,
+  kdfVersion: number,
+): Promise<string> {
   const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
-  const hash = await derive(password, salt, ITERATIONS);
-  return `${ALGORITHM}$${ITERATIONS}$${toBase64Url(salt)}$${toBase64Url(hash)}`;
+  return encode(kdfVersion, salt, await digestKey(salt, clientKey));
 }
 
-export async function verifyPassword(
-  password: string,
+export async function verifyClientKey(
+  clientKey: string,
   stored: string,
 ): Promise<boolean> {
+  const parsed = decode(stored);
+  if (!parsed) return false; // 壊れた/移行用ダミーのハッシュは常に不一致
   try {
-    const [algorithm, iterationsRaw, saltRaw, hashRaw] = stored.split('$');
-    if (algorithm !== ALGORITHM || !iterationsRaw || !saltRaw || !hashRaw) return false;
-    const iterations = Number(iterationsRaw);
-    if (!Number.isInteger(iterations) || iterations <= 0) return false;
-
-    const expected = fromBase64Url(hashRaw);
-    const actual = await derive(password, fromBase64Url(saltRaw), iterations);
-    return timingSafeEqual(actual, expected);
+    return timingSafeEqual(await digestKey(parsed.salt, clientKey), parsed.digest);
   } catch {
-    // 壊れたハッシュ文字列は「不一致」として扱う（例外でログインを落とさない）
     return false;
   }
 }
 
-// 入力の正規化と検証。メールは大文字小文字の違いで別アカウントにならないよう
-// 必ずここを通してから DB に渡す。
-export function normalizeEmail(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  const email = raw.trim().toLowerCase();
-  // 厳密な RFC 準拠は狙わない（最終的な到達性はメール送信で決まる）
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
-  return email;
+// 受け取った鍵の版が、保存済みの版と一致するか。
+// 将来ブラウザ側の反復回数を上げたときは、ここで旧版を検知して
+// 「再ログイン時に新版へ入れ替える」導線に使う（docs/03）。
+export function storedKdfVersion(stored: string): number | null {
+  return decode(stored)?.version ?? null;
 }
 
-export function validatePassword(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  if (raw.length < PASSWORD_MIN_LENGTH || raw.length > PASSWORD_MAX_LENGTH) return null;
-  return raw;
+// リクエストボディの検証。パスワード本体は届かないので、形だけを見る。
+export function readClientKeyInput(
+  body: { kdfVersion?: unknown; key?: unknown },
+): { key: string; kdfVersion: number } | null {
+  if (!isValidClientKey(body.key)) return null;
+  if (!isKnownKdfVersion(body.kdfVersion)) return null;
+  return { key: body.key, kdfVersion: body.kdfVersion };
 }
+
+export { normalizeEmail, PASSWORD_MIN_LENGTH } from './password-kdf';

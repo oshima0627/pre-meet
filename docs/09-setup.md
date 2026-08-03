@@ -88,6 +88,10 @@ npx wrangler d1 migrations apply premeet --local   # 初回のみ
 npm run dev                  # http://localhost:3000
 ```
 
+> **Workers 無料プランのまま動く設計にしてある。** パスワードの鍵導出は
+> ブラウザ側で行い、サーバーは 1ms 未満しか CPU を使わない（docs/03）。
+> `npm run check:kdf` で往復と実測コストを確認できる。
+
 動作確認の順序:
 1. トップでURLを入れて無料生成 → `/r/<slug>` に結果
 2. 新規登録（メール＋パスワード） → 3クレジット付与を確認

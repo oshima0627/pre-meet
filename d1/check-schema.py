@@ -276,6 +276,20 @@ make_reset('tok-live', FUTURE)
 make_reset('tok-sibling', FUTURE)
 make_reset('tok-expired', PAST)
 
+# 再設定画面がソルト再現のためにメールを引くクエリ（読み取りのみ・消費しない）
+def reset_email(token_hash):
+    row = db.execute("""select u.email from password_resets p join users u on u.id = p.user_id
+                         where p.id = ? and p.used_at is null and p.expires_at > ?""",
+                     (token_hash, now())).fetchone()
+    return row[0] if row else None
+
+assert reset_email('tok-live') == 'a@example.com', 'メールを引けない'
+assert reset_email('tok-expired') is None, '期限切れトークンでメールが引けた'
+assert reset_email('no-such-token') is None
+# 照会してもトークンは未使用のままであること
+assert db.execute("select used_at from password_resets where id='tok-live'").fetchone()[0] is None
+print('OK: 再設定トークンからメール照会（消費しない・期限切れは引けない）')
+
 assert consume_reset('tok-expired', 'nope') is False, '期限切れトークンが通った'
 assert db.execute("select password_hash from users where id=?", (UID,)).fetchone()[0] != 'nope'
 print('OK: 期限切れの再設定トークンを拒否')

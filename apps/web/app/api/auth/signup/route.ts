@@ -6,12 +6,7 @@ import { getRateLimitKv } from '@/lib/cf';
 import { getIpHash, todayUtc } from '@/lib/request';
 import { establishSession } from '@/lib/auth';
 import { creditExpiryIso } from '@/lib/stripe';
-import {
-  hashPassword,
-  normalizeEmail,
-  validatePassword,
-  PASSWORD_MIN_LENGTH,
-} from '@/lib/password';
+import { hashClientKey, normalizeEmail, readClientKeyInput } from '@/lib/password';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,9 +17,14 @@ const SIGNUP_BONUS_CREDITS = 3;
 
 export async function POST(req: Request) {
   try {
-    const body = (await req.json()) as { email?: unknown; password?: unknown };
+    const body = (await req.json()) as {
+      email?: unknown;
+      kdfVersion?: unknown;
+      key?: unknown;
+    };
     const email = normalizeEmail(body.email);
-    const password = validatePassword(body.password);
+    // パスワード本体は届かない。ブラウザで導出済みの鍵を受け取る（docs/03）
+    const derived = readClientKeyInput(body);
     if (!email) {
       return NextResponse.json(
         {
@@ -36,12 +36,13 @@ export async function POST(req: Request) {
         { status: 400 },
       );
     }
-    if (!password) {
+    if (!derived) {
+      // 正規の画面からは起きない（起きるならリクエストの改変か版ズレ）
       return NextResponse.json(
         {
           error: {
             code: 'INVALID_INPUT',
-            message: `パスワードは${PASSWORD_MIN_LENGTH}文字以上で入力してください。`,
+            message: '登録情報の形式が不正です。画面を再読み込みしてお試しください。',
           },
         },
         { status: 400 },
@@ -66,7 +67,7 @@ export async function POST(req: Request) {
     const authRepo = await getAuthRepo();
     const userId = await authRepo.createUserWithSignupBonus({
       email,
-      passwordHash: await hashPassword(password),
+      passwordHash: await hashClientKey(derived.key, derived.kdfVersion),
       bonusCredits: SIGNUP_BONUS_CREDITS,
       bonusExpiresAt: creditExpiryIso(),
     });

@@ -17,7 +17,7 @@
     {
       "binding": "DB",
       "database_name": "premeet",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "cb18b7f5-bec3-4ada-bbd5-c4c5058b0b76",
       "migrations_dir": "../../d1/migrations"
     }
   ],

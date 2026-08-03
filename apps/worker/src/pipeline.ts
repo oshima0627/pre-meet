@@ -87,7 +87,7 @@ export async function runResearch(
       ? await resolveNameToUrl(args.input, config)
       : normalizeUrl(args.input);
 
-  const client = createAnthropic(config.anthropicApiKey);
+  const client = createAnthropic(config.anthropicApiKey, config.aiTimeoutMs);
 
   // 事実（Stage1 相当）を用意する。キャッシュがあれば収集＋Stage1 を省略する。
   let facts: Facts;
@@ -111,6 +111,8 @@ export async function runResearch(
     const collected = await collectSite(start, {
       maxPages: config.maxPages,
       maxPageChars: config.maxPageChars,
+      maxHtmlChars: config.maxHtmlChars,
+      budgetMs: config.collectBudgetMs,
     });
     const pages: CollectedPage[] = [...collected.pages];
 

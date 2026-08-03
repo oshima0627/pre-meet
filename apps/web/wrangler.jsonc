@@ -1,7 +1,9 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "premeet",
-  "main": ".open-next/worker.js",
+  // OpenNext が生成する worker をラップし、Queue コンシューマを足したエントリ。
+  // 生成本体をリクエストから切り離すために必要（custom-worker.ts の冒頭参照）
+  "main": "custom-worker.ts",
   "compatibility_date": "2025-03-25",
   // Node.js 互換（@anthropic-ai/sdk / stripe を Workers で動かす）
   "compatibility_flags": ["nodejs_compat"],
@@ -26,6 +28,27 @@
   "kv_namespaces": [
     { "binding": "RATE_LIMIT", "id": "e2a51a5a12f24a43a9a58e6fef06aab5" }
   ],
+  // リサーチ生成の非同期実行。事前に以下を実行しておくこと。
+  //   wrangler queues create premeet-research
+  // 無料プランでも利用できる（1日10,000オペレーションまで）。
+  "queues": {
+    "producers": [{ "queue": "premeet-research", "binding": "RESEARCH_QUEUE" }],
+    "consumers": [
+      {
+        "queue": "premeet-research",
+        // 1メッセージ＝1生成。まとめて処理すると1回の実行時間・CPUに
+        // 複数件分が乗るので、必ず1件ずつ別invocationで走らせる
+        "max_batch_size": 1,
+        "max_batch_timeout": 0,
+        // リトライしない。生成の失敗は finishResearch 内で failed マーク＋返金まで
+        // 済ませてから正常終了するので、ここに戻ってくるのは invocation ごと
+        // 落ちた場合だけ。それを再実行すると収集とAI呼び出しを丸ごともう一度
+        // 走らせることになり、原価が倍になる（CLAUDE.md: 原価防衛）。
+        // 取りこぼした行は /reports の reconcileStaleReports が failed＋返金する
+        "max_retries": 0
+      }
+    ]
+  },
   // 本番でエラー原因を追えるようにログを常時有効化する。
   // （ダッシュボードで手動ONしてもデプロイのたびに戻るため、設定ファイルで固定）
   "observability": {

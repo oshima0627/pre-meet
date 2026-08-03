@@ -89,12 +89,14 @@ D1 には plpgsql の RPC も対話的トランザクションも無く、分け
 - Phase 0: `scripts/verify.ts` / `verify-batch.ts`（収集→Stage1→Stage2→採点シート）
 - Worker: 収集・2段階生成・7日キャッシュ・レート制限/サーキットブレーカー・
   BFF ハンドラ（`handleResearchRequest`）
+- 生成の非同期化: Cloudflare Queues（`custom-worker.ts` の `queue()`）。
+  `waitUntil` はレスポンス後30秒で切れるため、数分かかる生成には使えない
 - DB: `d1/migrations`（D1 スキーマ・クレジット台帳）＋ `d1/check-schema.py`（台帳SQLの検証）
 - 認証: メール＋パスワード自前実装（ブラウザ側PBKDF2 / D1 セッション / Resend で再設定）
 - Web: Next.js 15（LP/結果/料金/法務、`/api/research` `/api/checkout`
   `/api/stripe/webhook`、認証・匿名マージ・計測）
 
 未了（deploy/実サービス接続が前提）:
-- Cloudflare Pages/Workers への実デプロイ、Queue による非同期生成、
-  実キーでのE2E動作確認、10社での精度採点（Phase 0 合格判定）
+- Cloudflare Pages/Workers への実デプロイ、実キーでのE2E動作確認、
+  10社での精度採点（Phase 0 合格判定）
 - Phase 2 送り: PDF出力 / 共有リンクOGP / 自社情報保存 / 業種別テンプレ（docs/08）

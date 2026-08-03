@@ -23,8 +23,22 @@ function stripCodeFence(text: string): string {
   return fenced && fenced[1] !== undefined ? fenced[1].trim() : trimmed;
 }
 
-export function createAnthropic(apiKey: string): Anthropic {
-  return new Anthropic({ apiKey });
+// SDK 既定のタイムアウト（非ストリーミングでは max_tokens に応じて最大60分まで
+// 伸びる）に任せない。Phase 0 CLI から呼ぶときのための既定値。
+const DEFAULT_AI_TIMEOUT_MS = 180_000;
+
+export function createAnthropic(
+  apiKey: string,
+  timeoutMs = DEFAULT_AI_TIMEOUT_MS,
+): Anthropic {
+  return new Anthropic({
+    apiKey,
+    // SDK は既定で 429/5xx を2回自動リトライする。runStructured 側でも
+    // 最大1回再生成するため、放置すると 2×3=6 回呼ばれて原価と時間が跳ねる。
+    // 「リトライは最大1回」（CLAUDE.md）を守るため SDK 側は切る
+    maxRetries: 0,
+    timeout: timeoutMs,
+  });
 }
 
 // 単一のAI呼び出し。テキストを受け取り JSON→zod で検証して返す。

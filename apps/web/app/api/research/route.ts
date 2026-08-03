@@ -1,15 +1,17 @@
 import { NextResponse } from 'next/server';
 import {
+  abandonResearch,
   beginResearch,
   finishResearch,
   loadConfig,
   toErrorResponse,
   AppError,
   type HandleResearchInput,
+  type ResearchJob,
 } from '@premeet/worker';
 import { getServerRepo } from '@/lib/db';
 import { getKv } from '@/lib/kv';
-import { getRateLimitKv, getExecutionCtx } from '@/lib/cf';
+import { getRateLimitKv, getResearchQueue } from '@/lib/cf';
 import {
   getIpHash,
   getOrCreateAnonId,
@@ -86,12 +88,32 @@ export async function POST(req: Request) {
         report: begin.report,
       };
     } else {
-      // 生成本体はレスポンス後も背景で走らせる（waitUntil）＝90秒の壁を回避。
+      // 生成本体は Queue に流してリクエストから切り離す。
+      // waitUntil はレスポンス送信後30秒しか実行を延長しないため、数分かかる
+      // 生成をそこに載せると必ず途中で殺され、レポートが queued のまま残る。
       // クライアントは /api/status/[slug] をポーリングして完了を待つ。
-      const job = finishResearch(deps, input, begin.reportId, begin.startUrl);
-      const ctx = await getExecutionCtx();
-      if (ctx) ctx.waitUntil(job);
-      else void job; // next dev 等（プロセスが生き続けるので発火するだけでよい）
+      const job: ResearchJob = {
+        kind: 'research',
+        input,
+        reportId: begin.reportId,
+        startUrl: begin.startUrl,
+      };
+      const queue = await getResearchQueue();
+      if (queue) {
+        try {
+          await queue.send(job);
+        } catch (err) {
+          // 投入できなければ生成は永遠に始まらない。消費済みクレジットを
+          // ここで返しておかないと、ユーザーは残高だけ失う
+          console.error('[api/research] キュー投入に失敗:', err);
+          await abandonResearch(deps, input, begin.reportId, 'AI_FAILED');
+          throw new AppError('AI_FAILED');
+        }
+      } else {
+        // next dev 等、Queue バインディングが無い環境。プロセスが生き続けるので
+        // その場で走らせるだけでよい（本番＝Workers ではここには来ない）
+        void finishResearch(deps, input, begin.reportId, begin.startUrl);
+      }
       payload = {
         slug: begin.slug,
         reportId: begin.reportId,

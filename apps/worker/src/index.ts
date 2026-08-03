@@ -8,8 +8,8 @@ export type {
   CachedFacts,
 } from './pipeline.js';
 export { runResearchCached } from './orchestrate.js';
-export { loadConfig, loadDotenv, getPricing } from './lib/env.js';
-export type { WorkerConfig } from './lib/env.js';
+export { loadConfig, loadDotenv, getPricing, textEnv } from './lib/env.js';
+export type { WorkerConfig, EnvSource } from './lib/env.js';
 export { AppError, toErrorResponse } from './lib/errors.js';
 export { FactsSchema, HypothesisSchema } from './ai/schema.js';
 export type { Facts, Hypothesis } from './ai/schema.js';
@@ -50,9 +50,14 @@ export {
 export type { AuthAttemptInput } from './guard.js';
 // BFF リクエストハンドラ（docs/04 の /api/research 処理順）。
 // beginResearch=同期の前半（即レス用）、finishResearch=背景実行の生成本体。
-export { beginResearch, finishResearch } from './bff.js';
+export { beginResearch, finishResearch, abandonResearch } from './bff.js';
 export type {
   HandleResearchInput,
   HandleResearchDeps,
+  FinishResearchDeps,
   BeginResult,
 } from './bff.js';
+// Queue コンシューマ（非同期生成の本体）。waitUntil の30秒制限を避けるため、
+// 生成はリクエストから切り離してここで走らせる。
+export { handleResearchJob, isResearchJob } from './consumer.js';
+export type { ResearchJob, ResearchQueueEnv } from './consumer.js';

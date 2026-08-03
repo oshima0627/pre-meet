@@ -224,8 +224,12 @@ Supabase Auth を廃止したので、ログインは自前のメール＋パス
 - **`RATE_LIMIT` KV が undefined**
   → `wrangler.jsonc` の KV id が `<REPLACE_WITH_KV_ID>` のまま。§4 の実IDを入れて commit。
   （未設定でもメモリにフォールバックするが、本番では複数インスタンス間で共有されない）
-- **90秒を超えて生成が落ちる**
-  → `docs/02` の Queues 非同期化が本来の設計。まずは動作確認だけならインラインで可。
+- **リサーチが「生成中」のまま終わらない / 何分待っても結果が出ない**
+  → キュー `premeet-research` が未作成か、`RESEARCH_QUEUE` バインディングが無い。
+  ダッシュボードの **Workers & Pages → Queues** で作成する（無料プランでも使える）。
+  名前は `wrangler.jsonc` の `queues` の値と一致させること。
+  なお生成を `waitUntil` に戻してはいけない。レスポンス送信後30秒で必ず殺され、
+  同じ症状（`queued` のまま固まる）に戻る。
 - **`NEXT_PUBLIC_*` が本番で空になる**
   → Build variables 側に入れていない（Secrets 側だけに入れると画面に焼き込まれない）。
 

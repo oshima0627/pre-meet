@@ -1,5 +1,6 @@
 import {
   hasEffectiveOwnContext,
+  type ErrorCode,
   type OwnContext,
   type ResearchReport,
   type Tier,
@@ -32,8 +33,12 @@ export interface HandleResearchDeps {
   config: WorkerConfig;
 }
 
+// 生成本体（後半）に必要な依存だけ。レート制限は beginResearch で消費済みなので
+// KV は要らない。Queue コンシューマ側で無意味な KV バインディングを要求しないため分ける。
+export type FinishResearchDeps = Omit<HandleResearchDeps, 'kv'>;
+
 // beginResearch の結果。キャッシュヒットは即結果、そうでなければ queued ハンドルを返し、
-// 実生成は finishResearch（背景実行）に委ねる（同期リクエストの90秒の壁を外す）。
+// 実生成は Queue 経由の finishResearch に委ねる（レスポンス後の実行時間制限を避ける）。
 export type BeginResult =
   | { kind: 'cached'; slug: string; report: ResearchReport }
   | { kind: 'queued'; reportId: string; slug: string; startUrl: string };
@@ -152,11 +157,25 @@ export async function beginResearch(
   return { kind: 'queued', reportId, slug, startUrl: start.toString() };
 }
 
-// 後半（背景実行）: 収集→Stage1→Stage2→完了保存。同期リクエストから切り離して
-// 実行することで、90秒の壁を越える大きめのデータでも完了できる（waitUntil で駆動）。
+// 締め切り付きで待つ。超過しても下位の fetch までは止められないが、
+// レポートを failed にして返金する側に必ず進めるのが目的
+// （放置すると「画面は諦めたのに行は queued のまま」が残る）。
+function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new AppError('AI_FAILED', `生成が${Math.round(ms / 1000)}秒を超えました`)),
+      ms,
+    );
+    work.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
+// 後半（Queue コンシューマで実行）: 収集→Stage1→Stage2→完了保存。
+// リクエスト/レスポンスから切り離すのが必須。waitUntil はレスポンス送信後
+// 30秒しか実行を延長しないため、数分かかるこの処理は必ず途中で殺される。
 // 例外は投げず内部で処理する（失敗時は failed マーク＋有料はクレジット返還）。
 export async function finishResearch(
-  deps: HandleResearchDeps,
+  deps: FinishResearchDeps,
   input: HandleResearchInput,
   reportId: string,
   startUrl: string,
@@ -164,28 +183,43 @@ export async function finishResearch(
   const { repo, config } = deps;
   const effectiveOwn = normalizeOwnContext(input.ownContext);
   try {
-    const result = await runResearchCached(
-      {
-        input: startUrl,
-        inputType: 'url',
-        tier: input.tier,
-        ownContext: effectiveOwn,
-      },
-      config,
-      repo,
+    const result = await withDeadline(
+      runResearchCached(
+        {
+          input: startUrl,
+          inputType: 'url',
+          tier: input.tier,
+          ownContext: effectiveOwn,
+        },
+        config,
+        repo,
+      ),
+      config.generationDeadlineMs,
     );
     await repo.completeReport(reportId, result, effectiveOwn);
   } catch (err) {
     // 価値ある結果を返せなかった場合はクレジットを返す（返金対応を発生させない）
     const code = err instanceof AppError ? err.code : 'AI_FAILED';
-    try {
-      await repo.failReport(reportId, code);
-      if (input.tier === 'paid' && input.userId) {
-        await repo.refundCredit(input.userId, reportId, CREDIT_PER_REPORT);
-      }
-    } catch (e) {
-      // 後始末自体の失敗は /reports の reconcileStaleReports が拾う
-      console.error('[finishResearch] 後始末に失敗:', e);
+    await abandonResearch(deps, input, reportId, code);
+  }
+}
+
+// 失敗の後始末（failed マーク＋有料はクレジット返還）。生成本体の失敗と
+// キュー投入の失敗で同じ後始末が要るため、返金経路を1箇所に寄せている
+// （経路が増えるほど返金漏れ＝「返金対応という実作業」が生まれる。docs/06）。
+export async function abandonResearch(
+  deps: FinishResearchDeps,
+  input: HandleResearchInput,
+  reportId: string,
+  code: ErrorCode,
+): Promise<void> {
+  try {
+    await deps.repo.failReport(reportId, code);
+    if (input.tier === 'paid' && input.userId) {
+      await deps.repo.refundCredit(input.userId, reportId, CREDIT_PER_REPORT);
     }
+  } catch (e) {
+    // 後始末自体の失敗は /reports の reconcileStaleReports が拾う
+    console.error('[abandonResearch] 後始末に失敗:', e);
   }
 }

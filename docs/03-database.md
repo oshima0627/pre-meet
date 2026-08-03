@@ -123,7 +123,7 @@ Checkout の `session_id`（必ず存在し決済ごとに一意）に変更し�
                              → 初回ボーナス3クレジットを同一トランザクションで付与
                              → sessions に1行、Cookie(pm_session) に生トークン
                              → 匿名レポートをマージ
-ログイン  /api/auth/login    → email で users を引き、PBKDF2 で照合
+ログイン  /api/auth/login    → email で users を引き、ブラウザ導出の鍵を照合
 再設定    /api/auth/forgot-password → password_resets に1行、Resend でリンク送信
           /api/auth/reset-password  → トークンを使い切り、password_hash 更新＋全セッション切断
 ```
@@ -171,7 +171,7 @@ Workers 無料プランの **CPU 10ms/リクエスト** には原理的に収ま
   細工すれば短いパスワードも登録できるが、被害を受けるのは本人のアカウントだけで、
   他人への攻撃には使えない（オンライン推測はレート制限で抑えている。docs/04）
 - **鍵は転送中パスワードと等価。** TLS が破られれば再利用できるが、
-  生パスワードを送る場合と同じ risk であり悪化はしていない
+  生パスワードを送る場合と危険度は変わらない（悪化はしていない）
 
 ### 反復回数を上げたくなったら
 

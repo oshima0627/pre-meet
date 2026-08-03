@@ -49,7 +49,8 @@ python3 d1/check-schema.py
 3. `profiles` → `users` に入れ替える。**`id` と `email` をそのまま引き継げば**、
    `research_reports` や `credit_ledger` の `user_id` を書き換えずに済む。
    `password_hash` には検証に絶対通らないダミー（例 `migrated`）を入れておく
-   （`pbkdf2-sha256$...` の形式ではないので `verifyPassword` は必ず false を返す）
+   （`pbkdf2c-v1$...` の形式ではないので `verifyClientKey` は必ず false を返す。
+   `npm run check:kdf` でこの性質も検証している）
 4. `wrangler d1 execute premeet --remote --file=...` で流し込む
 5. 既存ユーザーには「パスワードを忘れた」からパスワードを設定してもらう。
    `/api/auth/forgot-password` はメールで `users` を引くだけなので、

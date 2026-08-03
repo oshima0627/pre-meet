@@ -7,7 +7,7 @@ import {
   AppError,
   type HandleResearchInput,
 } from '@premeet/worker';
-import { getServerRepo } from '@/lib/repo';
+import { getServerRepo } from '@/lib/db';
 import { getKv } from '@/lib/kv';
 import { getRateLimitKv, getExecutionCtx } from '@/lib/cf';
 import {
@@ -16,7 +16,7 @@ import {
   setAnonCookie,
   todayUtc,
 } from '@/lib/request';
-import { getUserId } from '@/lib/supabase-server';
+import { getUserId } from '@/lib/auth';
 import type { OwnContext } from '@premeet/shared';
 
 // 生成は最大90秒（docs/01）。Node ランタイムで動かす（CF Pages では edge 化が必要）。
@@ -56,7 +56,7 @@ export async function POST(req: Request) {
     };
 
     const config = loadConfig();
-    const repo = getServerRepo();
+    const repo = await getServerRepo();
     // 本番は Cloudflare KV（共有）、ローカルはメモリにフォールバック
     const kv = getKv(await getRateLimitKv());
     const deps = { repo, kv, config };

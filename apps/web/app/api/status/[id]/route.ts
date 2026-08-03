@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { toErrorResponse } from '@premeet/worker';
-import { getServerRepo } from '@/lib/repo';
+import { getServerRepo } from '@/lib/db';
 import { getViewerIdentity } from '@/lib/request';
 
 export const runtime = 'nodejs';
@@ -16,7 +16,8 @@ export async function GET(
     const { id } = await params;
     // 非公開レポートは所有者本人だけが状態取得できる（スラッグ総当たり対策）
     const viewer = await getViewerIdentity();
-    const report = await getServerRepo().getReportBySlug(id, viewer);
+    const repo = await getServerRepo();
+    const report = await repo.getReportBySlug(id, viewer);
     if (!report) {
       return NextResponse.json(
         { error: { code: 'NOT_FOUND', message: '見つかりません' } },

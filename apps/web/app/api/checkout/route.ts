@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getStripe, PACKS, isPackId } from '@/lib/stripe';
-import { getUserId } from '@/lib/supabase-server';
+import { getUserId } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';

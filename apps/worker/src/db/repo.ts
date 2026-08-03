@@ -42,7 +42,17 @@ export interface ReportViewer {
   anonId: string | null;
 }
 
-// 永続化の依存を抽象化する（Supabase 実装と、テスト用フェイクを差し替え可能にする）。
+// Stripe Webhook からの購入付与。session_id を冪等キーにする（docs/04）。
+export interface GrantPurchaseInput {
+  userId: string;
+  sessionId: string;
+  paymentIntentId: string | null;
+  amountJpy: number;
+  credits: number;
+  expiresAt: string;
+}
+
+// 永続化の依存を抽象化する（D1 実装と、テスト用フェイクを差し替え可能にする）。
 // これにより BFF の処理順（キャッシュ→課金→生成→永続化→返還）をオフライン検証できる。
 export interface ReportRepo {
   // ttlDays 以内に生成された会社の facts を返す。無ければ null。
@@ -98,11 +108,20 @@ export interface ReportRepo {
     staleBeforeIso: string;
   }): Promise<number>;
 
-  // クレジット消費/返還（RPC）。残高不足なら consume は false。
+  // クレジット消費/返還。残高不足なら consume は false。
+  // 実装は「残高チェックと台帳追加」を必ず1文で原子的に行うこと（分けると二重消費する）。
   consumeCredit(userId: string, reportId: string, amount: number): Promise<boolean>;
   refundCredit(userId: string, reportId: string, amount: number): Promise<boolean>;
+  // 有効な残高（期限切れを除いた台帳の合計）。ヘッダ表示と /api/credits で使う。
+  getCreditBalance(userId: string): Promise<number>;
 
-  // 匿名→ログイン時のマージ（RPC。転換率に直結。docs/03）。
+  // --- Stripe Webhook（原子的・冪等であること。二重付与＝金銭事故） ---
+  // 付与済みの session なら false を返し、何も書かない。
+  grantPurchaseCredits(input: GrantPurchaseInput): Promise<boolean>;
+  // 返金の反映。該当なし・返金済みなら false。
+  applyPurchaseRefund(paymentIntentId: string): Promise<boolean>;
+
+  // 匿名→ログイン時のマージ（転換率に直結。docs/03）。
   mergeAnonToUser(anonId: string, userId: string): Promise<void>;
   // イベント計測（KPI。docs/03 events）。失敗しても本流を止めない想定。
   logEvent(input: {

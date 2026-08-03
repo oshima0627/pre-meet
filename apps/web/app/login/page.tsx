@@ -1,64 +1,30 @@
-'use client';
+import { redirect } from 'next/navigation';
+import { getUserId } from '@/lib/auth';
+import { safeNextPath } from '@/lib/google-oauth';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { getSupabaseBrowser } from '@/lib/supabase-browser';
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
-export default function Login() {
-  const router = useRouter();
-  const [email, setEmail] = useState('');
-  const [sent, setSent] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  // 二重送信・多重OAuth遷移を防ぐためのローディング状態
-  const [loading, setLoading] = useState<null | 'email' | 'google'>(null);
-  // ログイン状態を確認するまでフォームを出さない（ログイン済みならトップへ）
-  const [checking, setChecking] = useState(true);
+// ログイン失敗の理由をユーザー向けの文言にする（内部の例外文言は出さない）
+const ERROR_MESSAGES: Record<string, string> = {
+  denied: 'Google 側でログインがキャンセルされました。',
+  state: 'ログインの有効期限が切れました。お手数ですが、もう一度お試しください。',
+  exchange: 'ログインに失敗しました。時間をおいてもう一度お試しください。',
+  config: 'ログインを一時的にご利用いただけません。',
+};
 
-  useEffect(() => {
-    getSupabaseBrowser()
-      .auth.getUser()
-      .then(({ data }) => {
-        // 既にログイン済みならログイン画面を見せずトップへ戻す
-        if (data.user) router.replace('/');
-        else setChecking(false);
-      })
-      .catch(() => setChecking(false));
-  }, [router]);
+export default async function Login({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string; next?: string }>;
+}) {
+  const params = await searchParams;
+  const next = safeNextPath(params.next ?? null);
+  // 既にログイン済みならログイン画面を見せず戻り先へ送る
+  if (await getUserId()) redirect(next);
 
-  if (checking) {
-    return (
-      <main className="flex justify-center py-20">
-        <p className="text-sm text-slate-400">読み込み中…</p>
-      </main>
-    );
-  }
-
-  async function magicLink(e: React.FormEvent) {
-    e.preventDefault();
-    setErr(null);
-    setLoading('email');
-    const { error } = await getSupabaseBrowser().auth.signInWithOtp({
-      email,
-      options: { emailRedirectTo: `${location.origin}/auth/callback` },
-    });
-    if (error) setErr(error.message);
-    else setSent(true);
-    setLoading(null);
-  }
-
-  async function google() {
-    setErr(null);
-    setLoading('google');
-    const { error } = await getSupabaseBrowser().auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: `${location.origin}/auth/callback` },
-    });
-    // OAuth は成功時に別ドメインへ遷移するため、ここに戻るのはエラー時のみ
-    if (error) {
-      setErr(error.message);
-      setLoading(null);
-    }
-  }
+  const error = params.error ? ERROR_MESSAGES[params.error] : undefined;
+  const startUrl = `/api/auth/google?next=${encodeURIComponent(next)}`;
 
   return (
     <main className="flex flex-col items-center py-6 sm:py-12">
@@ -76,98 +42,24 @@ export default function Login() {
         </div>
 
         <div className="card mt-6 p-6 sm:p-8">
-          {sent ? (
-            <div className="text-center">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-green-100">
-                <svg
-                  className="h-6 w-6 text-green-600"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden
-                >
-                  <path d="M22 6l-10 7L2 6" />
-                  <rect x="2" y="4" width="20" height="16" rx="2" />
-                </svg>
-              </div>
-              <h2 className="mt-4 font-semibold">メールを確認してください</h2>
-              <p className="mt-2 text-sm text-slate-600">
-                <span className="font-medium text-slate-900">{email}</span>{' '}
-                宛にログイン用のリンクを送りました。
-                <br />
-                メール内のリンクを開くとログインが完了します。
-              </p>
-              <button
-                onClick={() => {
-                  setSent(false);
-                  setErr(null);
-                }}
-                className="mt-6 text-sm font-medium text-indigo-600 hover:text-indigo-700 hover:underline"
-              >
-                ← 別のメールアドレスを使う
-              </button>
-              <p className="mt-4 text-xs text-slate-400">
-                届かない場合は迷惑メールフォルダもご確認ください。
-              </p>
-            </div>
-          ) : (
-            <>
-              <button
-                onClick={google}
-                disabled={loading !== null}
-                className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <GoogleIcon />
-                {loading === 'google' ? 'Google に接続中…' : 'Google で続ける'}
-              </button>
+          {/* state / PKCE verifier の発行はサーバー側（/api/auth/google）で行うので、
+              ボタンは単なるリンクでよい。ログイン画面にクライアントJSを持ち込まない */}
+          <a
+            href={startUrl}
+            className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"
+          >
+            <GoogleIcon />
+            Google で続ける
+          </a>
 
-              <div className="my-6 flex items-center gap-3">
-                <div className="h-px flex-1 bg-slate-200" />
-                <span className="text-xs text-slate-400">または</span>
-                <div className="h-px flex-1 bg-slate-200" />
-              </div>
+          <p className="mt-4 text-center text-xs text-slate-500">
+            パスワードは不要です。お使いの Google アカウントでログインできます。
+          </p>
 
-              <form onSubmit={magicLink} className="space-y-3">
-                <div>
-                  <label
-                    htmlFor="email"
-                    className="mb-1.5 block text-sm font-medium text-slate-700"
-                  >
-                    メールアドレス
-                  </label>
-                  <input
-                    id="email"
-                    type="email"
-                    required
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm shadow-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={loading !== null}
-                  className="btn-primary w-full"
-                >
-                  {loading === 'email' ? '送信中…' : 'ログインリンクを受け取る'}
-                </button>
-              </form>
-
-              <p className="mt-4 text-center text-xs text-slate-500">
-                パスワードは不要です。メールに届くリンクを開くだけでログインできます。
-              </p>
-
-              {err && (
-                <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
-                  {err}
-                </p>
-              )}
-            </>
+          {error && (
+            <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
+              {error}
+            </p>
           )}
         </div>
 

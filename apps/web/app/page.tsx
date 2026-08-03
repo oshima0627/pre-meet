@@ -1,5 +1,5 @@
 import { ResearchForm } from '@/components/research-form';
-import { getUserId } from '@/lib/supabase-server';
+import { getUserId } from '@/lib/auth';
 
 // 特徴カードのアイコン（インラインSVG。外部依存を増やさない）。
 const FEATURES: { title: string; desc: string; icon: React.ReactNode }[] = [

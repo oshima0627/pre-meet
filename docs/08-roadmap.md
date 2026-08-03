@@ -47,13 +47,13 @@ Phase 0 合格後に着手。
 - [ ] Next.js セットアップ（Cloudflare Pages）
 - [ ] 入力フォーム（URL / 企業名）
 - [ ] Workers + Queues のパイプライン
-- [ ] Supabase スキーマ適用・RLS設定
+- [ ] D1 作成・スキーマ適用（`d1/migrations`）
 - [ ] 進捗ポーリングと結果表示
 - [ ] 有料セクションのぼかし表示（アンロック導線）
 - [ ] レート制限（Cookie + IP）
 - [ ] サーキットブレーカー
 - [ ] キャッシュ（7日）
-- [ ] Supabase Auth（Google + マジックリンク）
+- [ ] Google OAuth（自前実装）＋ D1 セッション
 - [ ] 匿名→ログインのマージ
 - [ ] Stripe Checkout + Webhook + クレジット台帳
 - [ ] 法務ページ一式（docs/07 チェックリスト）

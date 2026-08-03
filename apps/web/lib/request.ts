@@ -1,5 +1,5 @@
 import { cookies, headers } from 'next/headers';
-import { getUserId } from './supabase-server';
+import { getUserId } from './auth';
 
 // 匿名IDの Cookie 名（docs/04）
 const ANON_COOKIE = 'pm_anon';

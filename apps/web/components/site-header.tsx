@@ -1,4 +1,5 @@
-import { getSupabaseServer } from '@/lib/supabase-server';
+import { getUserId } from '@/lib/auth';
+import { getServerRepo } from '@/lib/db';
 import { BrandMark } from './brand-mark';
 import { LogoutButton } from './logout-button';
 
@@ -7,15 +8,12 @@ async function getHeaderState(): Promise<
   { loggedIn: false } | { loggedIn: true; balance: number }
 > {
   try {
-    const supabase = await getSupabaseServer();
-    const { data: userData } = await supabase.auth.getUser();
-    if (!userData.user) return { loggedIn: false };
-    // 残高は security_invoker ビュー経由（自分の分のみRLSで見える。docs/04）
-    const { data } = await supabase
-      .from('credit_balances')
-      .select('balance')
-      .maybeSingle();
-    return { loggedIn: true, balance: data?.balance ?? 0 };
+    const userId = await getUserId();
+    if (!userId) return { loggedIn: false };
+    // 残高は自分の user_id で集計する（D1 に RLS は無いので、
+    // 他人の user_id を指定できる経路をそもそも作らない）
+    const repo = await getServerRepo();
+    return { loggedIn: true, balance: await repo.getCreditBalance(userId) };
   } catch {
     return { loggedIn: false };
   }

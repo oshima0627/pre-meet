@@ -14,55 +14,56 @@
 | 変数 | 種別 | どこで取得 | 備考 |
 |---|---|---|---|
 | `ANTHROPIC_API_KEY` | 秘密（実行時） | Anthropic | 生成に必須 |
-| `SUPABASE_URL` | 秘密（実行時） | Supabase | サーバー用 |
-| `SUPABASE_SERVICE_ROLE_KEY` | 秘密（実行時） | Supabase | **絶対にクライアントへ出さない** |
+| `GOOGLE_CLIENT_ID` | 秘密（実行時） | Google Cloud | ログイン。公開値だが secret と一緒に管理する |
+| `GOOGLE_CLIENT_SECRET` | 秘密（実行時） | Google Cloud | **絶対にクライアントへ出さない** |
 | `STRIPE_SECRET_KEY` | 秘密（実行時） | Stripe | `sk_test_...` から |
 | `STRIPE_WEBHOOK_SECRET` | 秘密（実行時） | Stripe | `whsec_...`。デプロイ後に確定 |
-| `NEXT_PUBLIC_SUPABASE_URL` | 公開（ビルド時） | Supabase | 画面用。ビルドに焼き込まれる |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | 公開（ビルド時） | Supabase | 画面用 |
-| `NEXT_PUBLIC_APP_URL` | 公開（ビルド時） | Cloudflare | **デプロイ後に確定**する自分のURL |
+| `NEXT_PUBLIC_APP_URL` | 公開（ビルド時＋実行時） | Cloudflare | **デプロイ後に確定**する自分のURL |
 | `SEARCH_API_KEY` | 任意（実行時） | Brave | ニュース/企業名検索を使うなら |
+
+> DB（D1）はバインディングなので環境変数に出てこない。`wrangler.jsonc` の
+> `d1_databases[].database_id` に実IDを入れて commit する必要がある（§1）。
 
 > **重要な区別：** `NEXT_PUBLIC_*` は「ビルド時」に画面へ焼き込まれる。
 > Workers Builds の **Build variables** 側に入れる必要がある。
 > それ以外の秘密は「実行時」に Worker が読むので **Variables and Secrets** 側に入れる。
-> （両方に入れておいても害はないが、`SERVICE_ROLE` など秘密は Build 側に置かない方が安全）
+> （`GOOGLE_CLIENT_SECRET` など秘密は Build 側に置かない）
 
 ---
 
-## 1. Supabase（DB・認証）
+## 1. Cloudflare D1（DB）
 
-1. [supabase.com](https://supabase.com) → **New project**。リージョンは Tokyo 推奨。
-   DB パスワードは控える。
-2. 左メニュー **SQL Editor** → **New query**。`supabase/migrations` の中身を
-   **4回に分けて** 貼り付け→ **Run**。順番厳守：
-   - `0001_initial_schema.sql`
-   - `0002_functions.sql`
-   - `0003_rls.sql`
-   - `0004_signup_trigger.sql`
-   （1本ずつ実行し、エラーが出たら次に進まない）
-3. **Authentication → Providers**
-   - **Email** を有効化（Magic Link）。
-   - **Google** を有効化 → 手順は「§1.5 Google OAuth」参照。
-4. **Authentication → URL Configuration**
-   - **Site URL** … いまは `http://localhost:3000` で仮置き（後で本番URLに更新）
-   - **Redirect URLs** … `http://localhost:3000/auth/callback` を追加
-     （本番URLは §6 で追加）
-5. **Project Settings → API** で以下を控える：
-   - **Project URL** → `SUPABASE_URL` と `NEXT_PUBLIC_SUPABASE_URL`（同じ値）
-   - **anon public** → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - **service_role** → `SUPABASE_SERVICE_ROLE_KEY`（サーバー専用・厳重管理）
+1. [dash.cloudflare.com](https://dash.cloudflare.com) → **Storage & Databases → D1**
+   → **Create database**。名前は `premeet`、ロケーションは自動（または APAC）
+2. 作成後の画面に出る **Database ID** を控える。
+   → `apps/web/wrangler.jsonc` の `REPLACE_WITH_D1_DATABASE_ID` に入れて commit する。
+   **この値を教えてくれれば私が commit する**（Workers Builds は Git から読むため、
+   ファイルに実IDが入っていないとビルドが通らない）
+3. スキーマを流す：D1 の **Console** タブに `d1/migrations/0001_initial_schema.sql` の
+   中身を貼って **Execute**
+   - 以降マイグレーションを足したら、同じ手順で新しいファイルだけを順に流す
+   - ブラウザ運用では wrangler の適用履歴が残らないので、**どこまで流したかは
+     自分で記録しておく**（CLI が使えるなら `wrangler d1 migrations apply` の方が安全）
 
-> `0004` のトリガーで、サインアップ時に `profiles` 作成＋**3クレジット付与**が自動で走る。
+> D1 に接続文字列・APIキーは無い。ブラウザから DB を直接叩く経路が存在しないので、
+> Supabase の anon key + RLS より事故が起きにくい。
 
-### 1.5 Google OAuth（任意だが推奨）
+### 1.5 Google OAuth（ログイン。必須）
+
+Supabase Auth を廃止したので、ログインは自前の Google OAuth のみ。
 
 1. [console.cloud.google.com](https://console.cloud.google.com) → プロジェクト作成
-2. **APIとサービス → OAuth同意画面** を設定（外部・アプリ名・メール）
+2. **APIとサービス → OAuth同意画面** を設定（外部・アプリ名・メール）。
+   スコープは `openid` と `email` だけを要求する（氏名・アイコンは保存しない方針）
 3. **認証情報 → 認証情報を作成 → OAuthクライアントID → ウェブアプリケーション**
-4. **承認済みのリダイレクトURI** に Supabase のコールバックを登録：
-   `https://<project-ref>.supabase.co/auth/v1/callback`
-5. 発行された **クライアントID / シークレット** を Supabase の Google プロバイダ設定に貼る
+4. **承認済みのリダイレクトURI** に **自分のアプリ**のコールバックを登録：
+   - `http://localhost:3000/auth/callback`
+   - `https://<本番URL>/auth/callback`（§6 で本番URLが確定したら追加）
+5. 発行された **クライアントID / シークレット** を
+   `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`（Secret）に登録
+
+> 初回ログイン時の **3クレジット付与** はアプリ側（`/auth/callback`）で行う。
+> 1人1回であることは台帳の部分ユニーク索引で担保している。
 
 ---
 
@@ -88,7 +89,7 @@
 
 ## 4. Cloudflare 準備（KV の作成）
 
-1. [dash.cloudflare.com](https://dash.cloudflare.com) にログイン
+1. [dash.cloudflare.com](https://dash.cloudflare.com) にログイン（D1 は §1 で作成済み）
 2. **Storage & Databases → KV → Create a namespace**
    - 名前：`premeet-rate-limit`（任意）
 3. 作成後に表示される **Namespace ID**（英数字の長い文字列）を控える。
@@ -108,8 +109,6 @@
    - **Deploy command**: `npx wrangler deploy`
    - （`cf:build` = `opennextjs-cloudflare build`。`.open-next/worker.js` を生成する）
 3. **Build variables and secrets**（＝ビルド時。`NEXT_PUBLIC_*` はここが必須）：
-   - `NEXT_PUBLIC_SUPABASE_URL`
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
    - `NEXT_PUBLIC_APP_URL` … いまは仮で `https://premeet.<subdomain>.workers.dev`
      （正確な値は初回デプロイ後に判明。§6 で修正して再デプロイ）
 4. **Save and Deploy**。初回ビルドが走る（数分）。
@@ -122,8 +121,8 @@
 以下を **Secret** として追加（Encrypt）：
 
 - `ANTHROPIC_API_KEY`
-- `SUPABASE_URL`
-- `SUPABASE_SERVICE_ROLE_KEY`
+- `GOOGLE_CLIENT_ID`
+- `GOOGLE_CLIENT_SECRET`
 - `STRIPE_SECRET_KEY`
 - `STRIPE_WEBHOOK_SECRET`（§5.5 で確定してから）
 - `NEXT_PUBLIC_APP_URL`（本番URL。実行時にも参照するため両方に入れる）
@@ -145,10 +144,12 @@
 
 初回デプロイで自分の URL が確定したので、仮置きを本物に直す：
 
-1. **Cloudflare Build variables**：`NEXT_PUBLIC_APP_URL` を本番URLに更新
-2. **Supabase → Authentication → URL Configuration**
-   - **Site URL** を本番URLに
-   - **Redirect URLs** に `https://premeet.<subdomain>.workers.dev/auth/callback` を追加
+1. **Cloudflare Build variables**：`NEXT_PUBLIC_APP_URL` を本番URLに更新。
+   実行時 Secret 側の `NEXT_PUBLIC_APP_URL` も同じ値に揃える
+   （OAuth の `redirect_uri` と Cookie の Secure 属性をこの値から決めるため）
+2. **Google Cloud → 認証情報 → OAuthクライアント**
+   - **承認済みのリダイレクトURI** に
+     `https://premeet.<subdomain>.workers.dev/auth/callback` を追加
 3. **Stripe Webhook** の URL が本番URLになっているか確認（§5.5）
 4. Cloudflare で **再デプロイ**（`NEXT_PUBLIC_APP_URL` はビルド時に焼き込むため必須）
 
@@ -157,7 +158,7 @@
 ## 7. 動作確認（本番URLで）
 
 1. トップで会社URLを入力 → 無料生成 → `/r/<slug>` に結果（事実 1〜4 が出る）
-2. ログイン（マジックリンク or Google）→ ログイン後に **3クレジット** 付与を確認
+2. ログイン（Google）→ ログイン後に **3クレジット** 付与を確認
 3. 料金ページ → テストカード `4242 4242 4242 4242`（有効期限は未来・CVC任意）で購入
    → Stripe Webhook 経由で残高が増える
 4. 完全版（paid）で生成 → クレジットが 1 消費される
@@ -205,6 +206,14 @@
   その場合は Root を **リポジトリ直下**にし、Build command を
   `npm install && npm --workspace @premeet/web run cf:build`、
   Deploy command を `cd apps/web && npx wrangler deploy` に変える。
+- **`D1_ERROR` / DB バインディングが undefined**
+  → `wrangler.jsonc` の `database_id` が `REPLACE_WITH_D1_DATABASE_ID` のまま。§1 の実IDを commit。
+  KV と違いフォールバックは無く、DB を使う画面がすべて失敗する。
+- **ログインで `redirect_uri_mismatch`**
+  → Google 側の承認済みリダイレクトURIと `NEXT_PUBLIC_APP_URL` + `/auth/callback` が不一致。
+- **ログイン後すぐ未ログインに戻る**
+  → `NEXT_PUBLIC_APP_URL` が `https://` なのに実アクセスが http（または逆）。
+  Cookie の Secure 属性がこの値から決まるため、食い違うとセッションCookieが保存されない。
 - **`RATE_LIMIT` KV が undefined**
   → `wrangler.jsonc` の KV id が `<REPLACE_WITH_KV_ID>` のまま。§4 の実IDを入れて commit。
   （未設定でもメモリにフォールバックするが、本番では複数インスタンス間で共有されない）

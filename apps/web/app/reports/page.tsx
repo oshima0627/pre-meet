@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
-import { getServerRepo } from '@/lib/repo';
-import { getUserId } from '@/lib/supabase-server';
+import { getServerRepo } from '@/lib/db';
+import { getUserId } from '@/lib/auth';
 import type { ReportStatus, Tier } from '@premeet/shared';
 
 export const runtime = 'nodejs';
@@ -54,7 +54,7 @@ export default async function ReportsPage() {
   const store = await cookies();
   const anonId = store.get('pm_anon')?.value ?? null;
 
-  const repo = getServerRepo();
+  const repo = await getServerRepo();
   // 一覧を出す前に、途中終了で「生成中」のまま固まった古い行を failed にし、有料は返金する
   // （自己修復）。失敗しても一覧表示は続行する。
   const staleBeforeIso = new Date(Date.now() - 10 * 60 * 1000).toISOString();

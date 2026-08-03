@@ -3,12 +3,24 @@
   "name": "premeet",
   "main": ".open-next/worker.js",
   "compatibility_date": "2025-03-25",
-  // Node.js 互換（@anthropic-ai/sdk / supabase-js / stripe を Workers で動かす）
+  // Node.js 互換（@anthropic-ai/sdk / stripe を Workers で動かす）
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
+  // 本体DB（Cloudflare D1）。事前に以下を実行して database_id を貼る。
+  //   wrangler d1 create premeet
+  //   wrangler d1 migrations apply premeet --remote
+  // ローカル開発は --local（next dev からは miniflare のローカルD1に繋がる）。
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "premeet",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "../../d1/migrations"
+    }
+  ],
   // レート制限・サーキットブレーカー用の共有KV。
   // 事前に `wrangler kv namespace create RATE_LIMIT` して id を貼る。
   "kv_namespaces": [
@@ -20,13 +32,10 @@
     "enabled": true,
     "head_sampling_rate": 1
   },
-  // 公開して問題ない値（URL・匿名キー）はここに固定する。
+  // 公開して問題ない値はここに固定する。
   // 理由: wrangler deploy はダッシュボードで手動設定した Plaintext 変数を
   // 毎回リセットするため、設定ファイルに書かないとデプロイのたびに消える。
-  // これらはもともとブラウザに露出する値なので秘匿性はない（RLSで保護）。
   "vars": {
-    "SUPABASE_URL": "https://uwnephsbglwrsdlahgpo.supabase.co",
-    "NEXT_PUBLIC_SUPABASE_URL": "https://uwnephsbglwrsdlahgpo.supabase.co",
     "NEXT_PUBLIC_APP_URL": "https://pre-meet.nexeed-lab.com",
     // Stage2 の thinking は生成が90秒を超えやすいため本番では無効化して速度優先。
     // 品質を優先して戻す場合は "adaptive" にする（コード側の既定は adaptive）。
@@ -38,7 +47,7 @@
     "CF_BEACON_TOKEN": "c8c0c1aa4e0043a2b10220d552a5173e"
   }
   // 秘密（暗号化が必要な値）は Secret として登録する。Secret はデプロイで消えない。
-  //   ANTHROPIC_API_KEY / SUPABASE_SERVICE_ROLE_KEY / STRIPE_SECRET_KEY /
-  //   STRIPE_WEBHOOK_SECRET / SEARCH_API_KEY / NEXT_PUBLIC_SUPABASE_ANON_KEY
-  // ※ 匿名キーは公開値だが、リポジトリに置きたくないため Secret 側で保持する。
+  //   ANTHROPIC_API_KEY / STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET /
+  //   SEARCH_API_KEY / GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET
+  // ※ GOOGLE_CLIENT_ID は公開値だが、対になる secret と一緒に管理したいので Secret 側に置く。
 }

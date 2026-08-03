@@ -228,9 +228,11 @@ export function ResearchForm({ loggedIn = false }: { loggedIn?: boolean }) {
             </span>
           </label>
         ) : (
-          // 未ログインは完全版を選べない。モダンに「ロック→ログインで解放」を見せる。
+          // 未ログインは完全版を選べない。モダンに「ロック→登録で解放」を見せる。
+          // 遷移先を /signup にしているのは、ここで止まっているのは新規の人が
+          // 大半で、初回3クレジット無料が解放の動機になるため（docs/03）
           <a
-            href="/login"
+            href="/signup"
             aria-disabled
             className="group relative flex-1 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-sm transition hover:border-indigo-300 hover:bg-indigo-50/40"
           >

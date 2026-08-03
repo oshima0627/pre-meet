@@ -21,7 +21,8 @@ PreMeet（リポジトリ名: `pre-meet`） — 会社URLを入力すると商�
 - Next.js 15 (App Router) / TypeScript / Tailwind CSS / shadcn/ui
 - Cloudflare Workers + Queues + KV + R2
 - Cloudflare D1 (SQLite) ※ スキーマは `d1/migrations` が単一の情報源
-- 認証は Google OAuth の自前実装 + D1 セッション（Supabase は廃止）
+- 認証はメール＋パスワードの自前実装 + D1 セッション（Supabase は廃止）
+- メール送信は Resend（パスワード再設定のみ。他の用途に広げない）
 - Claude API（Stage1=安価モデル / Stage2=上位モデル）
 - Stripe Checkout（`mode: "payment"` のみ。サブスクは実装しない）
 
@@ -71,7 +72,9 @@ D1 には plpgsql の RPC も対話的トランザクションも無く、分け
 - robots.txt を無視するクロール
 - AI呼び出しの無制限リトライ
 - クライアント側から DB を直接叩けるようにすること（D1 はサーバー専用）
-- `GOOGLE_CLIENT_SECRET` をクライアント側で参照すること
+- `RESEND_API_KEY` をクライアント側で参照すること
+- パスワードを可逆な形（平文・暗号化）で保存すること。必ず PBKDF2 ハッシュ
+- セッション/再設定トークンの生値を DB に保存すること（保存するのは SHA-256 だけ）
 - Stripe Webhook の署名検証を省くこと
 
 ## 現在のフェーズ
@@ -83,7 +86,7 @@ D1 には plpgsql の RPC も対話的トランザクションも無く、分け
 - Worker: 収集・2段階生成・7日キャッシュ・レート制限/サーキットブレーカー・
   BFF ハンドラ（`handleResearchRequest`）
 - DB: `d1/migrations`（D1 スキーマ・クレジット台帳）＋ `d1/check-schema.py`（台帳SQLの検証）
-- 認証: Google OAuth 自前実装（PKCE + state）＋ D1 セッション
+- 認証: メール＋パスワード自前実装（PBKDF2 / D1 セッション / Resend で再設定）
 - Web: Next.js 15（LP/結果/料金/法務、`/api/research` `/api/checkout`
   `/api/stripe/webhook`、認証・匿名マージ・計測）
 

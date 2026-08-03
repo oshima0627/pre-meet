@@ -7,7 +7,8 @@
 
 | パス | 役割 |
 |---|---|
-| `migrations/` | スキーマ。**単一の情報源**。手でSQLを流さない |
+| `migrations/0001_initial_schema.sql` | 初期スキーマ。**単一の情報源**。手でSQLを流さない |
+| `migrations/0002_password_auth.sql` | 認証をメール＋パスワードに変更（users 作り直し・`password_resets` 追加） |
 | `check-schema.py` | 台帳SQLの原子性・冪等性を実SQLiteで検証（stdlibのみ） |
 
 ## 使い方
@@ -45,17 +46,21 @@ python3 d1/check-schema.py
    - `jsonb` / `text[]` → JSON 文字列
    - `timestamptz` → `YYYY-MM-DDTHH:MM:SS.sssZ`（UTC。書式を揃えないと期限比較が壊れる）
    - `boolean` → 0/1
-3. `profiles` → `users` に入れ替える。**`google_sub` は Supabase の
-   `auth.identities`（`provider='google'` の行の `provider_id`）から取る**。
-   `id` をそのまま引き継げば、`research_reports` や `credit_ledger` の
-   `user_id` を書き換えずに済む
+3. `profiles` → `users` に入れ替える。**`id` と `email` をそのまま引き継げば**、
+   `research_reports` や `credit_ledger` の `user_id` を書き換えずに済む。
+   `password_hash` には検証に絶対通らないダミー（例 `migrated`）を入れておく
+   （`pbkdf2-sha256$...` の形式ではないので `verifyPassword` は必ず false を返す）
 4. `wrangler d1 execute premeet --remote --file=...` で流し込む
+5. 既存ユーザーには「パスワードを忘れた」からパスワードを設定してもらう。
+   `/api/auth/forgot-password` はメールで `users` を引くだけなので、
+   ダミーハッシュのままでも再設定リンクは届く
+
+> 認証方式がメール＋パスワードなので、**旧ユーザーのメールがそのまま識別子になる**。
+> Google の `sub` のような外部IDに依存しないぶん、移行は素直に通る。
 
 ### 引き継げないもの
 
-- **マジックリンクのみで登録したユーザー。** Google の `sub` を持たないため
-  `users` に載せられない。同じメールで Google ログインすると **別アカウント**
-  （新しい `id`）になり、過去のレポートとクレジット残高は引き継がれない。
-  該当ユーザーがいる場合は、移行前に案内するか、メール一致で `google_sub` を
-  後から埋める運用（初回ログイン時に既存 `users` 行へ結び付ける）を足す必要がある
-- **セッション。** 全ユーザーが再ログインになる
+- **セッション。** 全ユーザーが再ログイン（初回はパスワード再設定）になる
+- **登録直後にメールを受け取れないユーザー。** 移行後の唯一のログイン手段が
+  パスワード再設定メールなので、**Resend の送信ドメイン検証を先に済ませてから**
+  移行すること。ここが未検証だと全員が締め出される

@@ -8,7 +8,7 @@ function requireEnv(key: string): string {
   return v.trim();
 }
 
-// アプリの公開URL。OAuth の redirect_uri と Stripe の戻り先に使う。
+// アプリの公開URL。メール内リンクと Stripe の戻り先に使う。
 export function appUrl(): string {
   return (process.env.NEXT_PUBLIC_APP_URL?.trim() || 'http://localhost:3000').replace(
     /\/$/,
@@ -21,16 +21,15 @@ export function useSecureCookie(): boolean {
   return appUrl().startsWith('https://');
 }
 
-export interface GoogleOAuthConfig {
-  clientId: string;
-  clientSecret: string;
-  redirectUri: string;
+export interface ResendConfig {
+  apiKey: string;
+  from: string;
 }
 
-export function googleOAuthConfig(): GoogleOAuthConfig {
+export function resendConfig(): ResendConfig {
   return {
-    clientId: requireEnv('GOOGLE_CLIENT_ID'),
-    clientSecret: requireEnv('GOOGLE_CLIENT_SECRET'),
-    redirectUri: `${appUrl()}/auth/callback`,
+    apiKey: requireEnv('RESEND_API_KEY'),
+    // 例: PreMeet <noreply@nexeed-lab.com>。Resend で検証済みのドメインであること
+    from: requireEnv('MAIL_FROM'),
   };
 }

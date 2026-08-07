@@ -23,6 +23,11 @@ export async function getResearchQueue(): Promise<
 // （NEXT_PUBLIC_* はビルド時に焼き込まれるので値を変えるたび再ビルドが必要になる）。
 // ローカル開発では .env.local の NEXT_PUBLIC_CF_BEACON_TOKEN にフォールバックする。
 export async function getWebAnalyticsToken(): Promise<string | undefined> {
+  // ローカル開発では絶対に出さない。トークンは wrangler.jsonc の vars に
+  // 書いてあり、initOpenNextCloudflareForDev 経由で next dev からも読めてしまうため、
+  // 「未設定なら出さない」だけでは本番の計測値にローカル閲覧が混ざる。
+  if (process.env.NODE_ENV !== 'production') return undefined;
+
   const fromBuild = process.env.NEXT_PUBLIC_CF_BEACON_TOKEN?.trim();
   try {
     const { getCloudflareContext } = await import('@opennextjs/cloudflare');

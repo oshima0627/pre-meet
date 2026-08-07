@@ -165,36 +165,55 @@ export function ResearchForm({ loggedIn = false }: { loggedIn?: boolean }) {
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <div className="relative">
-        {/* 入力欄の先頭にリンクアイコンを添えて用途を一目で伝える */}
-        <svg
-          viewBox="0 0 24 24"
-          className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden
+      <div>
+        {/* サービスの中心となる唯一の入力欄。プレースホルダだけだと、
+            入力を始めた時点で何を入れる欄か分からなくなる（支援技術でも同じ）。 */}
+        <label
+          htmlFor="research-input"
+          className="mb-1.5 block text-sm font-medium text-slate-700"
         >
-          <path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-        </svg>
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="https://example.co.jp または 企業名"
-          className="field pl-11"
-          disabled={loading}
-        />
+          調べたい会社のURL、または企業名
+        </label>
+        <div className="relative">
+          {/* 入力欄の先頭にリンクアイコンを添えて用途を一目で伝える */}
+          <svg
+            viewBox="0 0 24 24"
+            className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-500"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+          </svg>
+          <input
+            id="research-input"
+            name="research-input"
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="https://example.co.jp または 企業名"
+            className="field pl-11"
+            disabled={loading}
+            autoComplete="off"
+          />
+        </div>
       </div>
 
-      {/* スマホでは縦積み（横並びだと長いラベルが窮屈に折り返すため） */}
-      <div className="flex flex-col gap-2 sm:flex-row">
+      {/* スマホでは縦積み（横並びだと長いラベルが窮屈に折り返すため）。
+          fieldset で括るのは、2択が1つの選択肢群だと支援技術に伝えるため。 */}
+      <fieldset className="flex flex-col gap-2 sm:flex-row">
+        <legend className="sr-only">出力するリサーチの種類</legend>
         <label className={tierCardCls(tier === 'free')}>
           <span className="flex items-center gap-2">
             <input
               type="radio"
+              // name を揃えないとブラウザ上は別々のラジオになり、
+              // 矢印キーでの移動も「2つのうち1つ目」の読み上げも効かない
+              name="tier"
+              value="free"
               className="accent-indigo-600"
               checked={tier === 'free'}
               onChange={() => setTier('free')}
@@ -202,7 +221,7 @@ export function ResearchForm({ loggedIn = false }: { loggedIn?: boolean }) {
             />
             <span className="font-semibold text-slate-900">無料</span>
           </span>
-          <span className="mt-1 block pl-6 text-xs text-slate-500">
+          <span className="mt-1 block pl-6 text-xs text-slate-600">
             事実の要約まで
           </span>
         </label>
@@ -211,47 +230,52 @@ export function ResearchForm({ loggedIn = false }: { loggedIn?: boolean }) {
             <span className="flex items-center gap-2">
               <input
                 type="radio"
+                name="tier"
+                value="paid"
                 className="accent-indigo-600"
                 checked={tier === 'paid'}
                 onChange={() => setTier('paid')}
                 disabled={loading}
               />
               <span className="font-semibold text-slate-900">完全版</span>
-              <span className="rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+              <span className="rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                 1クレジット
               </span>
             </span>
-            <span className="mt-1 block pl-6 text-xs text-slate-500">
+            <span className="mt-1 block pl-6 text-xs text-slate-600">
               仮説・切り口・質問・反論
             </span>
           </label>
         ) : (
           // 未ログインは完全版を選べない。モダンに「ロック→登録で解放」を見せる。
           // 遷移先を /signup にしているのは、ここで止まっているのは新規の人が
-          // 大半で、初回3クレジット無料が解放の動機になるため（docs/03）
+          // 大半で、初回3クレジット無料が解放の動機になるため（docs/03）。
+          // aria-disabled は付けない。実際には押せて遷移するリンクに「無効」と
+          // 宣言すると、支援技術の利用者だけが解放導線を見失う。
           <a
             href="/signup"
-            aria-disabled
             className="group relative flex-1 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-sm transition hover:border-indigo-300 hover:bg-indigo-50/40"
           >
             <span className="flex items-center gap-2">
-              <span aria-hidden className="text-slate-400">
+              <span aria-hidden className="text-slate-500">
                 🔒
               </span>
-              <span className="font-semibold text-slate-500">完全版</span>
-              <span className="rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+              <span className="font-semibold text-slate-700">
+                完全版<span className="sr-only">（登録すると選べます）</span>
+              </span>
+              <span className="rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
                 1クレジット
               </span>
             </span>
-            <span className="mt-1 block pl-6 text-xs text-slate-400">
+            <span className="mt-1 block pl-6 text-xs text-slate-600">
               仮説・切り口・質問・反論
             </span>
-            <span className="mt-2 flex items-center gap-1 pl-6 text-xs font-semibold text-indigo-600 group-hover:underline">
+            <span className="mt-2 flex items-center gap-1 pl-6 text-xs font-semibold text-indigo-700 group-hover:underline">
               ログインで解放 →
             </span>
           </a>
         )}
-      </div>
+      </fieldset>
 
       {/* 用途（任意）。完全版のときだけ表示・送信し、切り口を商材領域に寄せる。 */}
       {tier === 'paid' && (
@@ -260,9 +284,9 @@ export function ResearchForm({ loggedIn = false }: { loggedIn?: boolean }) {
             htmlFor="use-case"
             className="block text-sm font-semibold text-slate-800"
           >
-            あなたの商材 <span className="font-normal text-slate-400">（任意）</span>
+            あなたの商材 <span className="font-normal text-slate-600">（任意）</span>
           </label>
-          <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+          <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
             選ぶと、完全版の切り口・ヒアリング質問・想定反論をその商材に合わせて最適化します。
           </p>
           <select
@@ -289,10 +313,12 @@ export function ResearchForm({ loggedIn = false }: { loggedIn?: boolean }) {
         {loading ? '生成中…' : 'リサーチシートを作成'}
       </button>
 
-      {/* 生成中の進捗パネル。段階と経過秒を出し「固まって見える」のを防ぐ */}
+      {/* 生成中の進捗パネル。段階と経過秒を出し「固まって見える」のを防ぐ。
+          数分かかる処理なので、画面が見えない人にも段階の変化を伝える必要がある
+          （aria-live。経過秒まで読み上げると煩いので、読ませるのは段階名だけ）。 */}
       {loading && (
         <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4">
-          <ul className="space-y-2">
+          <ul className="space-y-2" aria-live="polite" aria-atomic="false">
             {steps.map((s, i) => {
               const done = i < currentStep;
               const active = i === currentStep;
@@ -301,33 +327,44 @@ export function ResearchForm({ loggedIn = false }: { loggedIn?: boolean }) {
                   key={s.label}
                   className={`flex items-center gap-2 text-sm ${
                     done
-                      ? 'text-slate-400'
+                      ? 'text-slate-600'
                       : active
-                        ? 'font-semibold text-indigo-700'
-                        : 'text-slate-400'
+                        ? 'font-semibold text-indigo-800'
+                        : 'text-slate-600'
                   }`}
                 >
                   <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
                     {done ? (
-                      <span className="text-green-600">✓</span>
+                      <span aria-hidden className="text-green-700">
+                        ✓
+                      </span>
                     ) : active ? (
                       // くるくる回るスピナー
-                      <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-indigo-300 border-t-indigo-600" />
+                      <span
+                        aria-hidden
+                        className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-indigo-300 border-t-indigo-600"
+                      />
                     ) : (
-                      <span className="h-1.5 w-1.5 rounded-full bg-slate-300" />
+                      <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-slate-400" />
                     )}
                   </span>
                   {s.label}
+                  {done && <span className="sr-only">（完了）</span>}
                 </li>
               );
             })}
           </ul>
-          <p className="mt-3 text-xs text-slate-500">経過 {elapsed} 秒</p>
+          <p className="mt-3 text-xs text-slate-600">経過 {elapsed} 秒</p>
         </div>
       )}
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      <p className="text-xs text-slate-500">
+      {/* エラーは即座に読み上げる（alert）。見えていないと押し直しが起きる */}
+      {error && (
+        <p role="alert" className="text-sm font-medium text-red-700">
+          {error}
+        </p>
+      )}
+      <p className="text-xs text-slate-600">
         公開情報のみを収集します。生成結果はAIによる推測を含み、正確性を保証しません。
       </p>
     </form>

@@ -27,7 +27,7 @@ export function AuthShell({
         <div className="card mt-6 p-6 sm:p-8">{children}</div>
 
         {footer ?? (
-          <p className="mt-6 text-center text-xs leading-relaxed text-slate-400">
+          <p className="mt-6 text-center text-xs leading-relaxed text-slate-600">
             続行すると
             <a href="/terms" className="text-slate-500 hover:underline">
               利用規約

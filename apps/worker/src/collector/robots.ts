@@ -10,8 +10,14 @@ export interface RobotsRules {
 // 自分たちの UA トークン。robots.txt の User-agent 指定に一致させる
 export const BOT_UA_TOKEN = 'PreMeetBot';
 
-// User-Agent は明示し、問い合わせ先URLを含める（docs/02, docs/07）
-export const USER_AGENT = `${BOT_UA_TOKEN}/1.0 (+https://premeet.jp/bot)`;
+// User-Agent は明示し、問い合わせ先URLを含める（docs/02, docs/07）。
+// 既定値は実際に稼働しているドメインでなければ意味がない。ここが到達しないURLだと、
+// クロールされた側が方針も停止依頼先も辿れず、法務要件を満たさなくなる。
+// （Queue ハンドラでは process.env が空になり得るため、既定値そのものを正とする）
+const BOT_INFO_URL = `${(
+  process.env.NEXT_PUBLIC_APP_URL?.trim() || 'https://pre-meet.nexeed-lab.com'
+).replace(/\/$/, '')}/bot`;
+export const USER_AGENT = `${BOT_UA_TOKEN}/1.0 (+${BOT_INFO_URL})`;
 
 // robots.txt をパースする。対象UAのグループが無ければ * のグループを使う。
 export function parseRobots(body: string): RobotsRules {

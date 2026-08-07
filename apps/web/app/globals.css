@@ -67,3 +67,55 @@
     @apply bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent;
   }
 }
+
+/* 印刷（PDFで保存）。商談直前に紙かPDFで持ち込む使い方を想定する。
+   PDF出力機能そのものは Phase 2 だが、印刷が実用に耐えれば当面はこれで足りる。 */
+@media print {
+  /* ヘッダー・フッター・操作ボタンなど、紙に載っても意味の無いものを落とす */
+  .no-print {
+    display: none !important;
+  }
+  body {
+    /* 背景のグラデは印刷すると滲むだけ。インク節約のため白地にする */
+    background: #fff !important;
+    color: #000;
+  }
+  .card {
+    /* 半透明＋影＋ブラーは印刷で潰れるので、細い罫線に置き換える */
+    background: #fff !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    border: 1px solid #cbd5e1 !important;
+    /* 1つのカードがページ跨ぎで分断されないようにする */
+    break-inside: avoid;
+  }
+  /* 「この商談の進め方」のグラデ枠は、白地＋太枠に置き換えて可読性を保つ */
+  .print-plain {
+    background: #fff !important;
+    color: #000 !important;
+    border: 2px solid #4f46e5 !important;
+    box-shadow: none !important;
+  }
+  .print-plain * {
+    color: #000 !important;
+  }
+  a[href]::after {
+    content: '';
+  }
+  @page {
+    margin: 14mm;
+  }
+}
+
+/* 動きを減らす設定の人にはアニメーションを出さない（前庭障害への配慮）。
+   fade-up / スピナー / hover の transition がすべて対象になる。 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

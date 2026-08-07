@@ -6,6 +6,12 @@ import type { ReportStatus, Tier } from '@premeet/shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+// 自分の生成履歴なので検索結果に出す意味が無い（robots.ts でも拒否している）
+export const metadata = {
+  title: 'リサーチ一覧',
+  robots: { index: false, follow: false },
+};
+
 // 日付を「YYYY/MM/DD HH:mm」で表示（UTC保存 → 日本時間で見せる）
 function formatDate(iso: string): string {
   const d = new Date(iso);
@@ -22,7 +28,7 @@ function formatDate(iso: string): string {
 function StatusBadge({ status }: { status: ReportStatus }) {
   if (status === 'done') return null; // 正常は装飾を足さない（一覧を静かに保つ）
   const map: Record<string, { label: string; cls: string }> = {
-    failed: { label: '生成失敗', cls: 'bg-red-50 text-red-600' },
+    failed: { label: '生成失敗', cls: 'bg-red-50 text-red-700' },
     queued: { label: '生成中', cls: 'bg-amber-50 text-amber-700' },
     collecting: { label: '生成中', cls: 'bg-amber-50 text-amber-700' },
     generating: { label: '生成中', cls: 'bg-amber-50 text-amber-700' },
@@ -42,7 +48,7 @@ function TierBadge({ tier }: { tier: Tier }) {
       完全版
     </span>
   ) : (
-    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500">
+    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
       無料
     </span>
   );
@@ -91,7 +97,7 @@ export default async function ReportsPage() {
             最初のリサーチを作成する →
           </a>
           {!userId && (
-            <p className="mt-4 text-xs text-slate-400">
+            <p className="mt-4 text-xs text-slate-600">
               ※ ログインすると、端末をまたいで履歴を残せます。
             </p>
           )}
@@ -112,13 +118,13 @@ export default async function ReportsPage() {
                     <StatusBadge status={r.status} />
                   </div>
                   {r.companyDomain && (
-                    <p className="mt-0.5 truncate text-xs text-slate-400">
+                    <p className="mt-0.5 truncate text-xs text-slate-600">
                       {r.companyDomain}
                     </p>
                   )}
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
-                  <time className="text-xs text-slate-400">
+                  <time className="text-xs text-slate-600">
                     {formatDate(r.createdAt)}
                   </time>
                   {clickable && <span className="text-slate-300">›</span>}

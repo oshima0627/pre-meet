@@ -48,7 +48,7 @@ export async function POST(req: Request) {
       if (userId && credits > 0) {
         // 付与は原子的・冪等（payments/credit_ledger を1トランザクション）。
         // 二重付与防止は Checkout の session_id の一意性で担保する。
-        await repo.grantPurchaseCredits({
+        const granted = await repo.grantPurchaseCredits({
           userId,
           sessionId: s.id,
           paymentIntentId,
@@ -56,6 +56,23 @@ export async function POST(req: Request) {
           credits,
           expiresAt: creditExpiryIso(),
         });
+        // purchase は決済が確定したここでしか正しく取れない（画面側の
+        // success_url は戻ってこない人がいるので取りこぼす）。
+        // 再送された Webhook で二重計上しないよう、実際に付与できた時だけ記録する。
+        if (granted) {
+          await repo
+            .logEvent({
+              name: 'purchase',
+              anonId: null,
+              userId,
+              props: {
+                pack: s.metadata?.pack ?? null,
+                credits,
+                amountJpy: s.amount_total ?? 0,
+              },
+            })
+            .catch(() => {});
+        }
       }
     } else if (event.type === 'charge.refunded') {
       const charge = event.data.object;

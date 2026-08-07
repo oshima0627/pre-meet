@@ -1,9 +1,8 @@
 import type { MetadataRoute } from 'next';
+import { appUrl } from '@/lib/env';
 
-const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL ?? 'https://pre-meet.nexeed-lab.com').replace(
-  /\/$/,
-  ''
-);
+// 公開URLの読み出しは lib/env.ts に集約する（CLAUDE.md: 環境変数を直読みしない）
+const SITE_URL = appUrl();
 
 // 会員向け・生成物のページは載せない。
 //   /login /signup /forgot-password /reset-password  認証画面
@@ -19,6 +18,8 @@ const paths: Array<{
   { path: '/', changeFrequency: 'weekly', priority: 1 },
   { path: '/pricing', changeFrequency: 'monthly', priority: 0.8 },
   { path: '/bot', changeFrequency: 'yearly', priority: 0.3 },
+  // 掲載停止の要請先。クロールされた企業が辿り着けることに意味がある
+  { path: '/contact', changeFrequency: 'yearly', priority: 0.3 },
   { path: '/terms', changeFrequency: 'yearly', priority: 0.1 },
   { path: '/privacy', changeFrequency: 'yearly', priority: 0.1 },
   { path: '/tokushoho', changeFrequency: 'yearly', priority: 0.1 },

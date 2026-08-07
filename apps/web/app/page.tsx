@@ -1,4 +1,5 @@
 import { ResearchForm } from '@/components/research-form';
+import { TrackEvent } from '@/components/track-event';
 import { getUserId } from '@/lib/auth';
 
 // 特徴カードのアイコン（インラインSVG。外部依存を増やさない）。
@@ -21,8 +22,10 @@ const FEATURES: { title: string; desc: string; icon: React.ReactNode }[] = [
     ),
   },
   {
+    // 共有機能は未実装（Phase 2）。「チームで共有できます」と書いていたが
+    // 実際には共有リンクを発行する手段が無く、できないことを約束していた。
     title: '固定フォーマット',
-    desc: '毎回ブレない出力構造。チームで共有できます。',
+    desc: '毎回ブレない出力構造。過去のリサーチはいつでも見返せます。',
     icon: (
       <>
         <rect x="4" y="3" width="16" height="18" rx="2" />
@@ -37,8 +40,11 @@ export default async function Home() {
   const loggedIn = (await getUserId()) != null;
   return (
     <main>
+      {/* ファネルの分母。これが無いと「見た人のうち何%が送信したか」が出せない */}
+      <TrackEvent name="view_lp" />
+
       <section className="mb-8 text-center sm:mb-10 sm:pt-4">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-100 bg-white/70 px-3 py-1 text-xs font-semibold text-indigo-700 shadow-sm backdrop-blur-sm">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-100 bg-white/70 px-3 py-1 text-xs font-semibold text-indigo-800 shadow-sm backdrop-blur-sm">
           <span aria-hidden>⚡</span>
           BtoB営業の下調べを、URL1本で
         </span>
@@ -55,35 +61,40 @@ export default async function Home() {
       </section>
 
       <section className="card p-5 shadow-lift sm:p-6">
+        <h2 className="sr-only">リサーチシートを作成する</h2>
         <ResearchForm loggedIn={loggedIn} />
       </section>
 
-      <section className="mt-12 grid gap-4 sm:grid-cols-3">
-        {FEATURES.map((f) => (
-          <div
-            key={f.title}
-            className="card p-5 transition-all hover:-translate-y-0.5 hover:shadow-lift"
-          >
-            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-50 to-violet-50 text-indigo-600 ring-1 ring-inset ring-indigo-100">
-              <svg
-                viewBox="0 0 24 24"
-                className="h-5 w-5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden
-              >
-                {f.icon}
-              </svg>
-            </span>
-            <h3 className="mt-3 font-semibold text-slate-900">{f.title}</h3>
-            <p className="mt-1 text-sm leading-relaxed text-slate-600">
-              {f.desc}
-            </p>
-          </div>
-        ))}
+      {/* 見出しは h1 → h2 → h3 の順に落とす（h1 の次が h3 だと階層が飛ぶ） */}
+      <section className="mt-12">
+        <h2 className="sr-only">PreMeet の特徴</h2>
+        <div className="grid gap-4 sm:grid-cols-3">
+          {FEATURES.map((f) => (
+            <div
+              key={f.title}
+              className="card p-5 transition-all hover:-translate-y-0.5 hover:shadow-lift"
+            >
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-50 to-violet-50 text-indigo-700 ring-1 ring-inset ring-indigo-100">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-5 w-5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden
+                >
+                  {f.icon}
+                </svg>
+              </span>
+              <h3 className="mt-3 font-semibold text-slate-900">{f.title}</h3>
+              <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                {f.desc}
+              </p>
+            </div>
+          ))}
+        </div>
       </section>
     </main>
   );

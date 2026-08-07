@@ -12,7 +12,9 @@ def now():
 db = sqlite3.connect(':memory:')
 db.execute('PRAGMA foreign_keys = ON')
 for migration in sorted(pathlib.Path('d1/migrations').glob('*.sql')):
-    db.executescript(migration.read_text())
+    # encoding を明示する。既定はロケール依存で、Windows(cp932) だと
+    # 移行ファイル中の日本語コメントで UnicodeDecodeError になり検証自体が走らない
+    db.executescript(migration.read_text(encoding='utf-8'))
     print(f'OK: {migration.name} 適用')
 
 # DB 既定値とアプリ発番の時刻書式が一致するか（辞書順比較の前提）

@@ -33,7 +33,7 @@ export function ForgotPasswordForm() {
           <br />
           リンクは 30 分で無効になります。
         </p>
-        <p className="mt-4 text-xs text-slate-400">
+        <p className="mt-4 text-xs text-slate-600">
           届かない場合は迷惑メールフォルダもご確認ください。
         </p>
         <a

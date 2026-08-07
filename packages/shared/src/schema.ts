@@ -85,7 +85,10 @@ export const HypothesisSchema = z.object({
     .array(
       z.object({
         question: z.string(),
-        intent: z.string(),
+        // intent（この質問で何を確かめたいか）は生成させない。
+        // 12問ぶんの説明文を毎回出力させておきながら画面に出す場所が無く、
+        // 出力トークンをそのまま捨てていたため（CLAUDE.md 原則1: 原価防衛）。
+        // 既存レポートの JSON に残っている intent は zod が黙って落とす。
         category: z.string(),
       }),
     )

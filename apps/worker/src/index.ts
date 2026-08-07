@@ -11,6 +11,8 @@ export { runResearchCached } from './orchestrate.js';
 export { loadConfig, loadDotenv, getPricing, textEnv } from './lib/env.js';
 export type { WorkerConfig, EnvSource } from './lib/env.js';
 export { AppError, toErrorResponse } from './lib/errors.js';
+// クロールポリシーページが「実際に送出している UA」を表示するために公開する
+export { USER_AGENT, BOT_UA_TOKEN } from './collector/robots.js';
 export { FactsSchema, HypothesisSchema } from './ai/schema.js';
 export type { Facts, Hypothesis } from './ai/schema.js';
 // 永続化・キャッシュ（Phase 1。実体は Cloudflare D1）

@@ -122,7 +122,7 @@
 共有リンクを有効化する（`is_public` を true に）。
 
 ```json
-{ "url": "https://premeet.jp/r/a7fk2x" }
+{ "url": "https://pre-meet.nexeed-lab.com/r/a7fk2x" }
 ```
 
 ---

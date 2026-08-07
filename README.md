@@ -6,7 +6,7 @@
 |---|---|
 | リポジトリ名 | `pre-meet` |
 | プロダクト名（表示用） | PreMeet（プリミート） |
-| 想定ドメイン | premeet.jp ※未取得。要確認 |
+| 公開ドメイン | pre-meet.nexeed-lab.com（運営：Nexeed Lab） |
 
 ## これは何か
 

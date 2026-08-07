@@ -36,7 +36,16 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 特定商取引法に基づく表記
               </a>
             </div>
-            <p className="mt-2 text-slate-400">© PreMeet</p>
+            {/* 運営者を明示する。運営元が分からないまま決済・ログインを求めるページは
+                Google Safe Browsing に「不正なページ」と判定される要因になる。 */}
+            <p className="mt-2 text-slate-400">
+              運営：Nexeed Lab（
+              <a href="https://nexeed-lab.com" className="transition hover:text-slate-800">
+                nexeed-lab.com
+              </a>
+              ）
+            </p>
+            <p className="mt-1 text-slate-400">© PreMeet</p>
           </footer>
         </div>
 

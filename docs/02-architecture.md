@@ -51,7 +51,7 @@ Cloud Run 等の追加インフラは不要。運用負荷ゼロを維持する�
 - 取得ページ数の上限：**10ページ**（原価・時間の防衛線）
 - 1ページあたり本文 **8,000文字**でトリム
 - `robots.txt` を必ず確認し、Disallow のパスは取得しない
-- User-Agent を明示（`PreMeetBot/1.0 (+https://premeet.jp/bot)`）
+- User-Agent を明示（`PreMeetBot/1.0 (+https://pre-meet.nexeed-lab.com/bot)`）
 - 同一ドメインへのリクエストは **1秒に1回**まで
 
 ### Step 3: 生成（2段階）
@@ -145,7 +145,7 @@ RESEND_API_KEY=                   # パスワード再設定メール（Supabase
 MAIL_FROM=PreMeet <noreply@example.com>
 STRIPE_SECRET_KEY=
 STRIPE_WEBHOOK_SECRET=
-NEXT_PUBLIC_APP_URL=https://premeet.jp
+NEXT_PUBLIC_APP_URL=https://pre-meet.nexeed-lab.com
 WORKER_API_URL=
 WORKER_API_TOKEN=                 # Next.js → Worker の内部認証
 

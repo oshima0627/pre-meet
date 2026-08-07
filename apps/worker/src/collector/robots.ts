@@ -11,7 +11,7 @@ export interface RobotsRules {
 export const BOT_UA_TOKEN = 'PreMeetBot';
 
 // User-Agent は明示し、問い合わせ先URLを含める（docs/02, docs/07）
-export const USER_AGENT = `${BOT_UA_TOKEN}/1.0 (+https://premeet.jp/bot)`;
+export const USER_AGENT = `${BOT_UA_TOKEN}/1.0 (+https://pre-meet.nexeed-lab.com/bot)`;
 
 // robots.txt をパースする。対象UAのグループが無ければ * のグループを使う。
 export function parseRobots(body: string): RobotsRules {

@@ -6,7 +6,7 @@ export default function Bot() {
         PreMeet は企業の公開Webサイトから公開情報を収集します。クロールは以下の方針で行います。
       </p>
       <ul className="list-disc pl-5 text-sm text-slate-700">
-        <li>User-Agent: <code>PreMeetBot/1.0 (+https://premeet.jp/bot)</code></li>
+        <li>User-Agent: <code>PreMeetBot/1.0 (+https://pre-meet.nexeed-lab.com/bot)</code></li>
         <li><code>robots.txt</code> を尊重し、Disallow のパスは取得しません</li>
         <li>同一ドメインへのアクセスは1秒に1回まで</li>
         <li>取得ページ数の上限を設けています</li>
